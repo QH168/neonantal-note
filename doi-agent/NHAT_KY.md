@@ -62,6 +62,16 @@
 | 64 | Bỏ nhãn MT khi việc đang bật "đã nhập máy": cờ `daNhapMay` vẫn nằm trong dữ liệu nhưng không hiện nữa. | Lưu ý | Hỏi bác sĩ: khi bỏ nhãn MT thì cờ có cần tắt theo không. | Thuật toán |
 | 65 | `batTatDaNhapMay` trong `src/lib/actions.js` không còn ai gọi (mã thừa sau đợt 23/11 (2)). | Lưu ý | Đề xuất xoá hàm này; chờ bác sĩ đồng ý rồi mới làm. | Thuật toán |
 
+## 08/12/2026 — Rust giai đoạn 1: phần tính toán chuyển sang Rust (bác sĩ duyệt kế hoạch 08/12/2026)
+
+Phiếu: `doi-agent/phieu-viec/2026-12-08-rust-giai-doan-1.json`, nhánh `rust-giai-doan-1` (7 đợt). `cargo test` 28/28, `npm test` 368/368, phạm vi đạt.
+
+- **Bác sĩ thấy gì đổi:** không có gì. Link, giao diện, dữ liệu trong máy và file sao lưu giữ nguyên.
+- **Bên trong:** ngày tháng, tuần tuổi, viết tắt, gộp sao lưu, việc/lịch/phòng/thứ tự bé, tổng hợp nhiều ngày, xem 2 ngày, giao tour và tab Giờ tính bằng Rust (`rust/src/*.rs`), chạy trong trình duyệt qua tệp `.wasm` (463 KB, nén khi tải khoảng 177 KB, lưu sẵn để dùng khi mất mạng).
+- **Kiểm:** so từng kết quả bản Rust với bản JavaScript cũ trên 1.201.053 đầu vào ngẫu nhiên: không lệch. Bản dựng mở được khi có mạng và mất mạng, không lỗi. Bộ chụp giao diện đạt; so ảnh bằng Python (máy thiếu `sharp`): 194/195 ảnh khớp, 1 ảnh (`iphone-hoan-tac-tren-o-them`) chỉ lệch vị trí cuộn một dòng, cùng cảnh bản tối khớp. 6 ảnh chuẩn cũ từ v9.1 không còn được chụp (không liên quan).
+- **Lưu ý:** `scripts/dung-thu.mjs` chưa nạp được `.wasm`; chụp giao diện bằng `npm run build` rồi chụp `dist`.
+- **Chưa kiểm:** iPhone và Safari thật.
+
 ## 26/11/2026 — Tab Giờ: rà soát bằng skill frontend-design, chỉnh nhẹ 5 điểm (bác sĩ duyệt ảnh 26/11/2026, đã lưu ảnh chuẩn bằng `--luu-chuan`; chưa đẩy)
 
 Phiếu: `doi-agent/phieu-viec/2026-11-26-ra-soat-gio-frontend-design.json`, nhánh `ra-soat-gio`. `npm test` 368/368, dựng đạt, phạm vi đạt, bộ chụp giao diện đạt.

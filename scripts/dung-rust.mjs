@@ -31,7 +31,7 @@ if (banCo !== banCan) {
 
 chay('cargo', ['build', '--release', '--quiet', '--target', 'wasm32-unknown-unknown']);
 chay('wasm-bindgen', [
-  '--target', 'web', '--no-typescript', '--out-dir', 'pkg',
+  '--target', 'web', '--no-typescript', '--remove-name-section', '--out-dir', 'pkg',
   join('target', 'wasm32-unknown-unknown', 'release', 'loi_tinh.wasm')
 ]);
 console.log('Đã đóng gói phần Rust vào rust/pkg/.');
