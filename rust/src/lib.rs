@@ -4,6 +4,7 @@
 //! qua src/lib/rust.js. Rust không đọc đồng hồ, không đọc cơ sở dữ liệu, không gửi gì ra mạng:
 //! phía JavaScript đưa sẵn "hôm nay" và dữ liệu cần tính vào.
 
+pub mod danh_sach;
 pub mod gop;
 pub mod js;
 pub mod lam_sang;
@@ -173,4 +174,116 @@ pub fn kiem_file_sao_luu(co_du_lieu: bool, format: Option<String>, version: f64,
 #[wasm_bindgen]
 pub fn ten_file_sao_luu(y: i32, m: i32, d: i32, gio: i32, phut: i32, nhan: &str) -> String {
     gop::ten_file(y as i64, m as i64, d as i64, gio as i64, phut as i64, nhan)
+}
+
+// ---------- Thứ tự bé, việc, lịch, phòng (thu-tu.js, viec.js, lich.js, phong.js) ----------
+
+#[wasm_bindgen]
+pub fn so_sanh_be(a: JsValue, b: JsValue) -> Result<f64, JsError> {
+    Ok(danh_sach::so_sanh_be(&vao(a)?, &vao(b)?))
+}
+
+#[wasm_bindgen]
+pub fn sap_be(ds: JsValue) -> Result<Vec<u32>, JsError> {
+    let ds: Vec<danh_sach::KhoaBe> = vao(ds)?;
+    Ok(danh_sach::sap_theo(&ds, danh_sach::so_sanh_be))
+}
+
+#[wasm_bindgen]
+pub fn order_tiep_theo(orders: Vec<f64>) -> f64 {
+    danh_sach::order_tiep_theo(&orders)
+}
+
+#[wasm_bindgen]
+pub fn chuan_hoa_tags(ds: Vec<String>) -> Vec<String> {
+    danh_sach::chuan_hoa_tags(&ds)
+}
+
+#[wasm_bindgen]
+pub fn bat_tat_nhan(ds: Vec<String>, nhan: Option<String>) -> Vec<String> {
+    danh_sach::bat_tat_nhan(&ds, nhan.as_deref())
+}
+
+#[wasm_bindgen]
+pub fn so_sanh_viec(a: JsValue, b: JsValue) -> Result<f64, JsError> {
+    Ok(danh_sach::so_sanh_viec(&vao(a)?, &vao(b)?))
+}
+
+#[wasm_bindgen]
+pub fn sap_viec(ds: JsValue) -> Result<Vec<u32>, JsError> {
+    let ds: Vec<danh_sach::KhoaViec> = vao(ds)?;
+    Ok(danh_sach::sap_theo(&ds, danh_sach::so_sanh_viec))
+}
+
+#[wasm_bindgen]
+pub fn khu_cu_hien(zones: Vec<String>, legacy: Vec<String>, dang_dung: Vec<String>) -> Vec<u8> {
+    danh_sach::khu_cu_hien(&zones, &legacy, &dang_dung).into_iter().map(u8::from).collect()
+}
+
+#[wasm_bindgen]
+pub fn bo_dem_cham(mocs: Vec<f64>, n: f64, cua_so: f64) -> bool {
+    danh_sach::bo_dem_cham(&mocs, n, cua_so)
+}
+
+#[wasm_bindgen]
+pub fn them_cham(mocs: Vec<f64>, bay_gio: f64, cua_so: f64) -> Vec<u32> {
+    danh_sach::them_cham(&mocs, bay_gio, cua_so)
+}
+
+#[wasm_bindgen]
+pub fn chuan_ten_viec(s: &str) -> String {
+    danh_sach::chuan_ten_viec(s)
+}
+
+#[wasm_bindgen]
+pub fn tao_o_thang(nam: i32, thang: i32) -> Result<JsValue, JsError> {
+    ra_js(&danh_sach::tao_o_thang(nam as i64, thang as i64))
+}
+
+/// Trả [[ngày, số], ...] theo thứ tự gặp đầu tiên.
+#[wasm_bindgen]
+pub fn dem_theo_ngay(ngay: Vec<String>) -> Result<JsValue, JsError> {
+    ra_js(&danh_sach::dem_theo_ngay(&ngay))
+}
+
+#[wasm_bindgen]
+pub fn ngay_sot_gan_nhat(ngay: Vec<String>, hom_nay: &str) -> Option<String> {
+    danh_sach::ngay_sot_gan_nhat(&ngay, hom_nay)
+}
+
+#[wasm_bindgen]
+pub fn chon_khoang(dau: Option<String>, co_cuoi: bool, iso: Option<String>) -> u8 {
+    danh_sach::chon_khoang(dau.as_deref(), co_cuoi, iso.as_deref())
+}
+
+#[wasm_bindgen]
+pub fn so_ngay_khoang(a: &str, b: &str) -> f64 {
+    danh_sach::so_ngay_khoang(a, b)
+}
+
+#[wasm_bindgen]
+pub fn la_ngay_iso(s: &str) -> bool {
+    danh_sach::la_ngay_iso(s)
+}
+
+#[wasm_bindgen]
+pub fn dem_be_phong(ngay_kham: JsValue, hom_nay: &str) -> Result<Vec<u32>, JsError> {
+    let ngay_kham: Vec<Option<String>> = vao(ngay_kham)?;
+    let (a, b) = danh_sach::dem_be_phong(&ngay_kham, hom_nay);
+    Ok(vec![a, b])
+}
+
+#[wasm_bindgen]
+pub fn khoa_ten_phong(s: &str) -> String {
+    danh_sach::khoa_ten_phong(s)
+}
+
+/// Trả [số thứ tự phòng đích, có đổi phòng] hoặc null.
+#[wasm_bindgen]
+pub fn phong_dich_chep(ds: JsValue) -> Result<JsValue, JsError> {
+    let ds: Vec<danh_sach::KhoaPhong> = vao(ds)?;
+    match danh_sach::phong_dich_chep(&ds) {
+        Some(x) => ra_js(&x),
+        None => Ok(JsValue::NULL),
+    }
 }

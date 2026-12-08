@@ -4,8 +4,10 @@ import { phongChoXem } from './tong-hop.js';
 import { chonChepMotBe } from './hai-ngay.js';
 import { sapBe, orderTiepTheo } from './thu-tu.js';
 import { alive } from './chung.js';
+import rs from './rust.js';
+// Từ 08/12/2026 (giai đoạn 1): đếm bé, khoá tên phòng và chọn phòng đích do Rust làm (rust/src/danh_sach.rs).
 
-const DANG_NGAY = /^\d{4}-\d{2}-\d{2}$/;
+const laNgay = (s) => typeof s === 'string' && rs.la_ngay_iso(s);
 
 /**
  * Phòng có xoá được không. Chỉ xét bé SỐNG (không deleted) của đúng phòng đó.
@@ -16,14 +18,12 @@ const DANG_NGAY = /^\d{4}-\d{2}-\d{2}$/;
 export function phongXoaDuoc(roomId, patients, homNay) {
   let soBeHomNay = 0;
   let soBeNgayTruoc = 0;
-  if (typeof homNay !== 'string' || !DANG_NGAY.test(homNay) || !Array.isArray(patients)) {
+  if (!laNgay(homNay) || !Array.isArray(patients)) {
     return { duoc: false, soBeHomNay, soBeNgayTruoc };
   }
-  for (const p of patients) {
-    if (!p || p.deleted || p.roomId !== roomId) continue;
-    if (p.examDate >= homNay) soBeHomNay++;
-    else soBeNgayTruoc++;
-  }
+  const ngay = patients.filter((p) => p && !p.deleted && p.roomId === roomId)
+    .map((p) => (typeof p.examDate === 'string' ? p.examDate : null));
+  [soBeHomNay, soBeNgayTruoc] = rs.dem_be_phong(ngay, homNay);
   return { duoc: soBeHomNay === 0, soBeHomNay, soBeNgayTruoc };
 }
 
@@ -40,7 +40,6 @@ export function phongHomNay(rooms, patients) {
 // ---------- Chép cả phòng của một ngày trước sang hôm nay (phiếu 2026-11-22, mục E) ----------
 // Luật thuần: không chạm CSDL. actions.js (chepPhongSangHomNay) đọc dữ liệu, gọi hàm này rồi ghi trong MỘT giao dịch.
 
-const khoaTenPhong = (s) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
  * Phòng đích khi chép. rooms = MỌI phòng (kể cả đã xoá). Phòng còn sống → chính nó. Phòng đã xoá → phòng còn sống CÙNG TÊN
@@ -48,14 +47,12 @@ const khoaTenPhong = (s) => String(s ?? '').normalize('NFC').trim().replace(/\s+
  * @returns { room, doiPhong: bool } | null
  */
 export function phongDichChep(rooms, roomId) {
-  const goc = (rooms || []).find((r) => r && r.id === roomId);
-  if (!goc) return null;
-  if (!goc.deleted) return { room: goc, doiPhong: false };
-  const ten = khoaTenPhong(goc.name);
-  const cungTen = (rooms || [])
-    .filter((r) => r && !r.deleted && r.id !== goc.id && khoaTenPhong(r.name) === ten)
-    .sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.id).localeCompare(String(b.id)));
-  return cungTen.length ? { room: cungTen[0], doiPhong: true } : null;
+  const ds = [...(rooms || [])];
+  const kq = rs.phong_dich_chep(ds.map((r) => ({
+    co: !!r, la_goc: !!r && r.id === roomId, xoa: !!r?.deleted, ten: String(r?.name ?? ''),
+    order: Number(r?.order || 0), id: String(r?.id)
+  })));
+  return kq ? { room: ds[kq[0]], doiPhong: kq[1] } : null;
 }
 
 /**
@@ -69,7 +66,7 @@ export function phongDichChep(rooms, roomId) {
  *   ly (boQua[]): 'trung'
  */
 export function lapKeHoachChepPhong({ rooms, roomId, beNguon, cur, viecTheoBe, tuNgay, homNay }) {
-  if (!DANG_NGAY.test(String(tuNgay)) || !DANG_NGAY.test(String(homNay)) || tuNgay >= homNay) return { ok: false, ly: 'ngay-sai' };
+  if (!laNgay(String(tuNgay)) || !laNgay(String(homNay)) || tuNgay >= homNay) return { ok: false, ly: 'ngay-sai' };
   const pd = phongDichChep(rooms, roomId);
   if (!pd) {
     const goc = (rooms || []).find((r) => r && r.id === roomId);

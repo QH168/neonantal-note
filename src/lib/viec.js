@@ -1,4 +1,7 @@
 // Luật thuần cho tab Việc (nhãn, sắp xếp, khu hiển thị, đếm chạm). Không import db/React để Node kiểm được.
+// Từ 08/12/2026 (giai đoạn 1): nhãn, thứ tự việc, khu cũ, đếm chạm và tên việc do Rust làm (rust/src/danh_sach.rs).
+// Các hàm chỉ dựng đồ vật nhỏ (khuMacDinh, khiRoiOThemViec, khuDeChon, phanDoiNgayViec…) và gioXong (giờ máy) giữ ở đây.
+import rs from './rust.js';
 
 // 5 nhãn đầu giữ nguyên nghĩa và thứ tự (22/11: thêm VIP, G, ST và MT = biểu tượng máy tính, hiện bằng hình, không có chữ).
 export const TAGS = ['NV', 'BM', 'CK', 'HC', 'XN', 'VIP', 'G', 'ST', 'MT'];
@@ -11,48 +14,42 @@ export const TAG_BIEU_TUONG = { MT: 'may-tinh' };
 export const laViecMoi = (t) => Array.isArray(t?.tags);
 
 // Lọc nhãn hợp lệ, bỏ trùng, xếp theo thứ tự TAGS.
-export const chuanHoaTags = (arr) => {
-  const co = new Set(Array.isArray(arr) ? arr : []);
-  return TAGS.filter((x) => co.has(x));
-};
+const chuoi = (arr) => (Array.isArray(arr) ? arr : []).filter((x) => typeof x === 'string');
+export const chuanHoaTags = (arr) => rs.chuan_hoa_tags(chuoi(arr));
 
 // Trả mảng mới đã bật/tắt `tag` (không đổi mảng gốc). Nhãn lạ: bỏ qua.
-export const batTatNhan = (tags, tag) => {
-  const cur = chuanHoaTags(tags);
-  if (!TAGS.includes(tag)) return cur;
-  return chuanHoaTags(cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag]);
-};
+export const batTatNhan = (tags, tag) => rs.bat_tat_nhan(chuoi(tags), typeof tag === 'string' ? tag : null);
 
 // Chưa xong trước → createdAt tăng → id. Thiếu createdAt coi như 0.
-export const soSanhViec = (a, b) =>
-  (a.done ? 1 : 0) - (b.done ? 1 : 0) ||
-  (a.createdAt || 0) - (b.createdAt || 0) ||
-  String(a.id ?? '').localeCompare(String(b.id ?? ''));
+const khoaViec = (t) => ({ xong: !!t.done, tao: Number(t.createdAt || 0), id: String(t.id ?? '') });
+export const soSanhViec = (a, b) => rs.so_sanh_viec(khoaViec(a), khoaViec(b));
 
-export const sapViec = (list) => [...list].sort(soSanhViec);
+export const sapViec = (list) => {
+  const ds = [...list];
+  return Array.from(rs.sap_viec(ds.map(khoaViec)), (i) => ds[i]);
+};
 
 // Khu để hiện chip/nhóm: `zones` + khu cũ trong `legacy` đang còn ít nhất một việc chưa xoá.
 // Truyền ZONES và LEGACY_ZONES từ db.js vào (viec.js không import db.js).
 export const khuHienThi = (tasks, zones, legacy = []) => {
-  const con = new Set((tasks || []).filter((t) => !t.deleted).map((t) => t.zone));
-  return [...zones, ...legacy.filter((z) => !zones.includes(z) && con.has(z))];
+  const dangDung = (tasks || []).filter((t) => !t.deleted && typeof t.zone === 'string').map((t) => t.zone);
+  const hien = rs.khu_cu_hien(zones.map(String), legacy.map(String), dangDung);
+  return [...zones, ...legacy.filter((_, i) => hien[i])];
 };
 
 // `mocs`: các mốc thời gian chạm (ms). true nếu có >= n lần chạm nằm trong `cuaSo` ms
 // tính tới mốc mới nhất (n=2 mở ghi chú, n=3 mở bảng nhãn).
-export const boDemCham = (mocs, n, cuaSo = 1000) => {
-  if (!Array.isArray(mocs) || n < 1 || mocs.length < n) return false;
-  const s = [...mocs].sort((a, b) => a - b);
-  const moi = s[s.length - 1];
-  return moi - s[s.length - n] <= cuaSo;
-};
+export const boDemCham = (mocs, n, cuaSo = 1000) =>
+  Array.isArray(mocs) && rs.bo_dem_cham(Float64Array.from(mocs, Number), Number(n), Number(cuaSo));
 
 // Thêm một lần chạm vào danh sách, bỏ mốc quá cũ (giữ tối đa 8). Trả mảng mới.
-export const themCham = (mocs, now, cuaSo = 1000) =>
-  [...(mocs || []).filter((m) => now - m <= cuaSo), now].slice(-8);
+export const themCham = (mocs, now, cuaSo = 1000) => {
+  const ds = [...(mocs || [])];
+  return [...Array.from(rs.them_cham(Float64Array.from(ds, Number), Number(now), Number(cuaSo)), (i) => ds[i]), now];
+};
 
 // Tên việc sau khi sửa: bỏ khoảng trắng 2 đầu. Rỗng → '' (nơi gọi không được ghi).
-export const chuanTenViec = (s) => String(s ?? '').trim();
+export const chuanTenViec = (s) => rs.chuan_ten_viec(String(s ?? ''));
 
 // Giờ đánh dấu xong dạng "hh:mm" theo giờ máy (cho "Đã xong lúc 09:42"). Việc cũ chưa có doneAt (null/undefined/số lạ) → '' để chỉ ghi "Đã xong".
 export const gioXong = (doneAt) => {
