@@ -5,6 +5,7 @@
 //! phía JavaScript đưa sẵn "hôm nay" và dữ liệu cần tính vào.
 
 pub mod danh_sach;
+pub mod gio;
 pub mod gop;
 pub mod hai_ngay;
 pub mod js;
@@ -358,4 +359,52 @@ pub fn soan_giao_tour(the: JsValue, hom_qua: &str, hom_nay: &str, so_viec_con: f
     let the: Vec<hai_ngay::TheGiao> = vao(the)?;
     let b = |i: usize| bat.get(i).is_some_and(|x| *x != 0);
     Ok(hai_ngay::soan_giao_tour(&the, hom_qua, hom_nay, so_viec_con, [b(0), b(1), b(2), b(3)]))
+}
+
+// ---------- Tab Giờ (gio.js) ----------
+
+#[wasm_bindgen]
+pub fn doc_gio(chu: &str) -> i32 {
+    gio::doc_gio(chu)
+}
+
+#[wasm_bindgen]
+pub fn ma_khac_hop_le(s: &str) -> String {
+    gio::ma_khac_hop_le(s)
+}
+
+#[wasm_bindgen]
+pub fn phut_khoang(tu: i32, den: i32, buoc: i32, moc: i32) -> Vec<i32> {
+    gio::phut_khoang(&gio::Khoang { tu, den, buoc: buoc.max(1) }, moc)
+}
+
+#[wasm_bindgen]
+pub fn loi_gio(gio: i32, q: i32, dong: Vec<i32>, nhom_dong: Vec<i32>, khoang: Vec<i32>, nhom_khoang: Vec<i32>, moc: i32) -> Result<JsValue, JsError> {
+    ra_js(&gio::loi_gio(gio, q, &dong, &nhom_dong, &gio::doc_khoang(&khoang), &nhom_khoang, moc))
+}
+
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn phan_bo_gio(tu: i32, den: i32, buoc: i32, so_be: usize, dong: Vec<i32>, dong_chon: Vec<i32>, khoang: Vec<i32>, moc: i32) -> Result<JsValue, JsError> {
+    ra_js(&gio::phan_bo_gio(tu, den, buoc, so_be, &dong, &dong_chon, &gio::doc_khoang(&khoang), moc))
+}
+
+#[wasm_bindgen]
+pub fn gop_phut(mang: Vec<i32>, moc: i32) -> Vec<i32> {
+    gio::gop_phut(&mang, moc)
+}
+
+#[wasm_bindgen]
+pub fn dau_cuoi(dong: Vec<i32>, khoang: Vec<i32>, moc: i32) -> Vec<i32> {
+    gio::dau_cuoi(&dong, &gio::doc_khoang(&khoang), moc)
+}
+
+#[wasm_bindgen]
+pub fn khoang_trong(dong: Vec<i32>, khoang: Vec<i32>, moc: i32, toi_thieu: f64) -> Vec<i32> {
+    gio::khoang_trong(&dong, &gio::doc_khoang(&khoang), moc, toi_thieu)
+}
+
+#[wasm_bindgen]
+pub fn thanh_gio(dong: Vec<i32>, nhom_dong: Vec<i32>, khoang: Vec<i32>, nhom_khoang: Vec<i32>, moc: i32, du_kien: Vec<i32>) -> Result<JsValue, JsError> {
+    ra_js(&gio::thanh_gio(&dong, &nhom_dong, &gio::doc_khoang(&khoang), &nhom_khoang, moc, &du_kien))
 }

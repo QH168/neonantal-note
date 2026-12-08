@@ -2,6 +2,9 @@
 // Không import db/React, không dùng window, không đọc đồng hồ: nhận mốc ngày làm việc qua tham số `moc`.
 // Giờ lưu là số nguyên phút 0–1439 tính từ 00:00, hoặc null (chưa có giờ).
 import { MOC_MAC_DINH, chuanHoaMoc } from './cai-dat.js';
+import rs from './rust.js';
+// Từ 08/12/2026 (giai đoạn 1): đọc giờ gõ vào, mã giường khác, giờ trùng, chia giờ nhanh, gộp phút, chỗ trống và thanh giờ
+// do Rust làm (rust/src/gio.rs). Ở đây giữ các phép kiểm một dòng, chữ hiện ra màn hình và lắp kết quả về đúng dòng gốc.
 
 const NGAY = 1440;
 
@@ -15,23 +18,8 @@ export const coGio = (t) => Number.isInteger(t) && t >= 0 && t < NGAY;
 // Nhận: '815', '0815', '8:15', '08h15', '8H15', '08.15' → 495; '8', '08', '8h' → 480.
 export function docGio(chu) {
   if (chu === null || chu === undefined) return null;
-  const s = String(chu).trim();
-  if (s === '') return null;
-  let h;
-  let m;
-  let kq = /^(\d{1,2})\s*[:hH.]\s*(\d{2})$/.exec(s);
-  if (kq) {
-    h = Number(kq[1]);
-    m = Number(kq[2]);
-  } else if ((kq = /^(\d{1,2})\s*[hH]?$/.exec(s))) {
-    h = Number(kq[1]);
-    m = 0;
-  } else if ((kq = /^(\d{3,4})$/.exec(s))) {
-    const d = kq[1];
-    h = Number(d.slice(0, d.length - 2));
-    m = Number(d.slice(-2));
-  } else return NaN;
-  return h > 23 || m > 59 ? NaN : h * 60 + m;
+  const v = rs.doc_gio(String(chu));
+  return v === -2 ? null : v === -1 ? NaN : v;
 }
 
 // 495 → '08h15'; không phải giờ hợp lệ → ''.
@@ -64,10 +52,7 @@ export const trongKhoang = (t, k, moc) => {
 export function phutKhoang(k, moc) {
   const m = mocDung(moc);
   if (!khoangHopLe(k, m)) return [];
-  const kq = [];
-  const b = buocKhoang(k);
-  for (let x = thuTu(k.tu, m); x <= thuTu(k.den, m); x += b) kq.push(x % NGAY);
-  return kq;
+  return Array.from(rs.phut_khoang(k.tu, k.den, buocKhoang(k), m));
 }
 
 // Giờ cuối chốt về phút cuối đúng bước (09h00–09h32 cách 5 → 09h30). Khoảng không hợp lệ → den giữ nguyên.
@@ -76,31 +61,33 @@ export function denDungBuoc(k, moc) {
   return p.length ? p[p.length - 1] : k?.den;
 }
 
-const khacId = (a, id) => id === undefined || id === null || a.id !== id;
+// Dữ liệu đưa sang Rust: giờ từng dòng (-1 = không có giờ), khoảng phẳng [tu, den, buoc, …] (-1 = không hợp lệ),
+// và nhóm id (hai dòng cùng id thì cùng số; id thiếu hoặc NaN = -1, không bằng id nào, như phép !== cũ).
+const gioDong = (d) => (d && coGio(d.gio) ? d.gio : -1);
+const dsGioDong = (dong) => Array.from(dong || [], gioDong);
+const phangKhoang = (khoang) => Array.from(khoang || [], (k) => (k && coGio(k.tu) && coGio(k.den) ? [k.tu, k.den, buocKhoang(k)] : [-1, -1, 1])).flat();
+function taoNhom() {
+  const so = new Map();
+  return (id) => {
+    if (id === undefined || id === null || Number.isNaN(id)) return -1;
+    if (!so.has(id)) so.set(id, so.size);
+    return so.get(id);
+  };
+}
+const nhomCua = (ds, nhom) => Array.from(ds || [], (a) => (a ? nhom(a.id) : -1));
 
 // Các chỗ giờ của một bé trùng: với bé khác (kieu 'be') và với khoảng người khác dùng (kieu 'khoang').
 // dong = [{ id, ma, gio }], khoang = [{ id, tu, den, bs }]. Bỏ qua chính nó (cùng id) và dòng không có giờ.
 export function loiGio({ id, gio } = {}, dong = [], khoang = [], moc) {
   if (!coGio(gio)) return [];
-  const kq = [];
-  for (const d of dong || []) {
-    if (d && khacId(d, id) && coGio(d.gio) && d.gio === gio) kq.push({ kieu: 'be', id: d.id, ma: d.ma, gio: d.gio });
-  }
-  for (const k of khoang || []) {
-    if (k && khacId(k, id) && trongKhoang(gio, k, moc)) kq.push({ kieu: 'khoang', id: k.id, tu: k.tu, den: k.den, buoc: buocKhoang(k), bs: k.bs });
-  }
-  return kq;
-}
-
-// Bảng phút bận theo vị trí trong ngày làm việc (0 = đúng mốc): chỉ các khoảng hợp lệ.
-function bangKhoang(khoang, moc) {
-  const ban = new Uint8Array(NGAY);
-  for (const k of khoang || []) {
-    if (!khoangHopLe(k, moc)) continue;
-    const b = buocKhoang(k);
-    for (let x = thuTu(k.tu, moc); x <= thuTu(k.den, moc); x += b) ban[x - moc] = 1;
-  }
-  return ban;
+  const nhom = taoNhom();
+  const ds = Array.from(dong || []);
+  const ks = Array.from(khoang || []);
+  const r = rs.loi_gio(gio, nhom(id), dsGioDong(ds), nhomCua(ds, nhom), phangKhoang(ks), nhomCua(ks, nhom), mocDung(moc));
+  return [
+    ...r.be.map((i) => ({ kieu: 'be', id: ds[i].id, ma: ds[i].ma, gio: ds[i].gio })),
+    ...r.khoang.map((i) => ({ kieu: 'khoang', id: ks[i].id, tu: ks[i].tu, den: ks[i].den, buoc: buocKhoang(ks[i]), bs: ks[i].bs })),
+  ];
 }
 
 // Chia giờ nhanh. chon = id bé theo thứ tự chia; den null = đến hết ngày làm việc; buoc 1..60 (sai → 1).
@@ -110,115 +97,50 @@ function bangKhoang(khoang, moc) {
 export function phanBoGio({ tu, den, buoc, chon } = {}, dong = [], khoang = [], moc) {
   const m = mocDung(moc);
   const ids = [...new Set(Array.isArray(chon) ? chon : [])];
-  const hong = { hopLe: false, gio: new Map(), thieu: ids, bo: [], dau: null, cuoi: null };
-  if (!coGio(tu)) return hong;
-  const denTinh = den === null || den === undefined ? (m + NGAY - 1) % NGAY : den;
-  if (!coGio(denTinh) || thuTu(denTinh, m) < thuTu(tu, m)) return hong;
-  const b = Number.isInteger(buoc) && buoc >= 1 && buoc <= 60 ? buoc : 1;
-  const dau = thuTu(tu, m);
-  const cuoi = thuTu(denTinh, m);
-  const chonSet = new Set(ids);
-  const khoangBan = bangKhoang(khoang, m);
-  // Giờ của dòng ngoài lượt chọn luôn bận; giờ cũ của bé đang chọn nhưng thiếu giờ sẽ được thêm dần.
-  const banCoDinh = new Uint8Array(NGAY);
-  const gioCu = new Map();
-  for (const d of dong || []) {
-    if (!d || !coGio(d.gio)) continue;
-    if (chonSet.has(d.id)) gioCu.set(d.id, d.gio);
-    else banCoDinh[thuTu(d.gio, m) - m] = 1;
-  }
-  const thieuGiu = new Set();
-  for (;;) {
-    const ban = new Uint8Array(NGAY);
-    for (let i = 0; i < NGAY; i++) ban[i] = khoangBan[i] | banCoDinh[i];
-    for (const id of thieuGiu) ban[thuTu(gioCu.get(id), m) - m] = 1;
-    const gio = new Map();
-    const thieu = [];
-    const bo = [];
-    let p = dau;
-    for (const id of ids) {
-      while (p <= cuoi && ban[p - m]) bo.push(p++ % NGAY);
-      if (p > cuoi) {
-        thieu.push(id);
-        continue;
-      }
-      gio.set(id, p % NGAY);
-      p += b;
-    }
-    // Có bé mới thiếu giờ mà còn giờ cũ chưa được coi là bận → thêm vào rồi tính lại.
-    const them = thieu.filter((id) => gioCu.has(id) && !thieuGiu.has(id));
-    if (them.length) {
-      them.forEach((id) => thieuGiu.add(id));
-      continue;
-    }
-    const dsGio = [...gio.values()].map((x) => thuTu(x, m));
-    return {
-      hopLe: true,
-      gio,
-      thieu,
-      bo,
-      dau: dsGio.length ? Math.min(...dsGio) % NGAY : null,
-      cuoi: dsGio.length ? Math.max(...dsGio) % NGAY : null,
-    };
-  }
+  const viTri = new Map(ids.map((id, i) => [id, i]));
+  const ds = Array.from(dong || []);
+  const r = rs.phan_bo_gio(
+    coGio(tu) ? tu : -1,
+    den === null || den === undefined ? -2 : coGio(den) ? den : -1,
+    Number.isInteger(buoc) && buoc >= 1 && buoc <= 60 ? buoc : 1,
+    ids.length,
+    dsGioDong(ds),
+    ds.map((d) => (d && viTri.has(d.id) ? viTri.get(d.id) : -1)),
+    phangKhoang(khoang),
+    m,
+  );
+  if (!r.hopLe) return { hopLe: false, gio: new Map(), thieu: ids, bo: [], dau: null, cuoi: null };
+  const gio = new Map();
+  const thieu = [];
+  ids.forEach((id, i) => (r.gio[i] >= 0 ? gio.set(id, r.gio[i]) : thieu.push(id)));
+  return { hopLe: true, gio, thieu, bo: r.bo, dau: r.dau < 0 ? null : r.dau, cuoi: r.cuoi < 0 ? null : r.cuoi };
 }
+
+const thanhDoan = (phang) => {
+  const kq = [];
+  for (let i = 0; i < phang.length; i += 2) kq.push({ tu: phang[i], den: phang[i + 1] });
+  return kq;
+};
 
 // Gộp các phút liền nhau (theo thứ tự ngày làm việc) thành đoạn [{ tu, den }].
 export function gopPhut(mang, moc) {
-  const m = mocDung(moc);
-  const xs = [...new Set((mang || []).filter(coGio).map((t) => thuTu(t, m)))].sort((a, b) => a - b);
-  const kq = [];
-  for (const x of xs) {
-    const cuoi = kq[kq.length - 1];
-    if (cuoi && x === cuoi.den + 1) cuoi.den = x;
-    else kq.push({ tu: x, den: x });
-  }
-  return kq.map((d) => ({ tu: d.tu % NGAY, den: d.den % NGAY }));
-}
-
-// Mọi mốc đã dùng theo thứ tự ngày làm việc: giờ của bé và hai đầu khoảng hợp lệ.
-function cacMoc(dong, khoang, moc) {
-  const xs = [];
-  for (const d of dong || []) if (d && coGio(d.gio)) xs.push(thuTu(d.gio, moc));
-  for (const k of khoang || []) if (khoangHopLe(k, moc)) xs.push(thuTu(k.tu, moc), thuTu(k.den, moc));
-  return xs;
+  return thanhDoan(rs.gop_phut((mang || []).filter(coGio), mocDung(moc)));
 }
 
 // Giờ đầu và giờ cuối (cho thanh giờ). Không có gì → null.
 export function dauCuoi(dong, khoang, moc) {
-  const m = mocDung(moc);
-  const xs = cacMoc(dong, khoang, m);
-  if (!xs.length) return null;
-  return { dau: Math.min(...xs) % NGAY, cuoi: Math.max(...xs) % NGAY };
+  const r = rs.dau_cuoi(dsGioDong(dong), phangKhoang(khoang), mocDung(moc));
+  return r.length ? { dau: r[0], cuoi: r[1] } : null;
 }
 
 // Các đoạn trống nằm GIỮA các giờ/khoảng đã có, dài ít nhất toiThieu phút (đếm phút trống).
 export function khoangTrong(dong, khoang, moc, toiThieu = 5) {
-  const m = mocDung(moc);
-  const xs = cacMoc(dong, khoang, m);
-  if (!xs.length) return [];
-  const ban = bangKhoang(khoang, m);
-  for (const d of dong || []) if (d && coGio(d.gio)) ban[thuTu(d.gio, m) - m] = 1;
-  const dau = Math.min(...xs);
-  const cuoi = Math.max(...xs);
-  const kq = [];
-  let tu = null;
-  for (let x = dau; x <= cuoi + 1; x++) {
-    const trong = x <= cuoi && !ban[x - m];
-    if (trong && tu === null) tu = x;
-    if (!trong && tu !== null) {
-      if (x - tu >= toiThieu) kq.push({ tu: tu % NGAY, den: (x - 1) % NGAY });
-      tu = null;
-    }
-  }
-  return kq;
+  return thanhDoan(rs.khoang_trong(dsGioDong(dong), phangKhoang(khoang), mocDung(moc), Number(toiThieu)));
 }
 
 // Mã giường ngoài tab Khám: bỏ khoảng trắng đầu/cuối, viết hoa, chỉ chữ không dấu, số, dấu gạch nối, 1–8 ký tự. Sai → ''.
 export function maKhacHopLe(s) {
-  if (typeof s !== 'string') return '';
-  const v = s.trim().toUpperCase();
-  return /^[A-Z0-9-]{1,8}$/.test(v) ? v : '';
+  return typeof s === 'string' ? rs.ma_khac_hop_le(s) : '';
 }
 
 // Ô "Bác Sĩ": gộp khoảng trắng, cắt 20 ký tự. Không phải chuỗi → ''.
@@ -228,11 +150,6 @@ export function chuanBacSi(s) {
 }
 
 // ---------- Cho màn hình tab Giờ (đợt 2) ----------
-
-// Khối bác sĩ chỉ hiện chữ khi rộng từ 16% thanh trở lên.
-const RONG_KHOI_CO_CHU = 0.16;
-// Bước nhãn giữa thanh (phút): chọn bước nhỏ nhất để có không quá 4 khoảng.
-const BUOC_NHAN = [5, 10, 15, 30, 60, 120, 180, 360];
 
 /**
  * Phần tính của thanh giờ (hàm thuần; vị trí là % chiều rộng thanh, 0–100).
@@ -246,45 +163,25 @@ const BUOC_NHAN = [5, 10, 15, 30, 60, 120, 180, 360];
  *    moc:[{ gio, left, cho:'dau'|'giua'|'cuoi' }]   — nhãn dưới thanh; nhãn giữa chỉ nằm trong 24–76% để không đè hai đầu }.
  */
 export function thanhGio(dong, khoang, moc, duKien) {
-  const m = mocDung(moc);
-  const xs = cacMoc(dong, khoang, m);
-  if (!xs.length) return { coGio: false, khoi: [], vach: [], tam: [], moc: [] };
-  const dau = Math.min(...xs);
-  const cuoi = Math.max(...xs);
-  const tong = cuoi + 1 - dau;
-  const x = (v) => ((v - dau) / tong) * 100;
-  const rong = (a, z) => ((z + 1 - a) / tong) * 100;
-  const khoi = [];
-  for (const k of khoang || []) {
-    if (!khoangHopLe(k, m)) continue;
-    const a = thuTu(k.tu, m);
-    const z = thuTu(k.den, m);
-    const r = rong(a, z);
-    const b = buocKhoang(k);
-    // Khoảng có bước: thêm vạch từng phút đã dùng (giao diện vẽ khung nét đứt + vạch).
-    const nhip = b > 1 ? phutKhoang(k, m).map((g) => ({ gio: g, left: x(thuTu(g, m)), rong: rong(thuTu(g, m), thuTu(g, m)) })) : [];
-    khoi.push({ id: k.id, tu: k.tu, den: k.den, buoc: b, bs: k.bs || '', left: x(a), rong: r, nhan: r / 100 >= RONG_KHOI_CO_CHU ? k.bs || 'Khác' : '', nhip });
-  }
-  const vach = [];
-  for (const d of dong || []) {
-    if (!d || !coGio(d.gio)) continue;
-    const v = thuTu(d.gio, m);
-    vach.push({ id: d.id, gio: d.gio, left: x(v), rong: rong(v, v), trung: loiGio({ id: d.id, gio: d.gio }, dong, khoang, m).length > 0 });
-  }
-  const tam = [];
+  const nhom = taoNhom();
+  const ds = Array.from(dong || []);
+  const ks = Array.from(khoang || []);
   const cap = duKien instanceof Map ? [...duKien] : duKien && typeof duKien === 'object' ? Object.entries(duKien) : [];
-  for (const [id, g] of cap) {
-    if (!coGio(g)) continue;
-    const v = thuTu(g, m);
-    if (v >= dau && v <= cuoi) tam.push({ id, gio: g, left: x(v), rong: rong(v, v) });
-  }
-  const nhan = [{ gio: dau % NGAY, left: 0, cho: 'dau' }];
-  const buoc = BUOC_NHAN.find((p) => tong / p <= 4) || 360;
-  for (let v = Math.ceil((dau + 1) / buoc) * buoc; v < cuoi; v += buoc) {
-    if (x(v) > 24 && x(v) < 76) nhan.push({ gio: v % NGAY, left: x(v), cho: 'giua' });
-  }
-  if (cuoi > dau) nhan.push({ gio: cuoi % NGAY, left: 100, cho: 'cuoi' });
-  return { coGio: true, dau: dau % NGAY, cuoi: cuoi % NGAY, tong, khoi, vach, tam, moc: nhan };
+  const r = rs.thanh_gio(dsGioDong(ds), nhomCua(ds, nhom), phangKhoang(ks), nhomCua(ks, nhom), mocDung(moc), cap.map(([, g]) => (coGio(g) ? g : -1)));
+  if (!r.coGio) return { coGio: false, khoi: [], vach: [], tam: [], moc: [] };
+  return {
+    coGio: true,
+    dau: r.dau,
+    cuoi: r.cuoi,
+    tong: r.tong,
+    khoi: r.khoi.map(({ i, left, rong, coNhan, nhip }) => {
+      const k = ks[i];
+      return { id: k.id, tu: k.tu, den: k.den, buoc: buocKhoang(k), bs: k.bs || '', left, rong, nhan: coNhan ? k.bs || 'Khác' : '', nhip };
+    }),
+    vach: r.vach.map(({ i, left, rong, trung }) => ({ id: ds[i].id, gio: ds[i].gio, left, rong, trung })),
+    tam: r.tam.map(({ i, left, rong }) => ({ id: cap[i][0], gio: cap[i][1], left, rong })),
+    moc: r.moc,
+  };
 }
 
 /**
