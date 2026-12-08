@@ -1,10 +1,10 @@
 // Tổng hợp y lệnh nhiều ngày (v9.5). Hàm thuần, không chạm giao diện hay CSDL.
 // Tuổi của MỖI dòng bé tính theo examDate của chính dòng đó (không dùng hôm nay, không dùng đầu/cuối khoảng).
 import { tuoiCuaDong } from './clinical.js';
-import { parseIso, fmtDM as dm, fmtDMY as dmy } from './dates.js';
-import { soSanhBe } from './thu-tu.js';
-import { soNgayKhoang } from './lich.js';
-import { alive, nhomTheo, soViecCuaBe } from './chung.js';
+import { parseIso } from './dates.js';
+import { khoaBe } from './thu-tu.js';
+import { alive, soViecCuaBe } from './chung.js';
+import rs from './rust.js';
 
 const TEN_PHONG_MAT = 'Phòng đã xoá';
 
@@ -27,22 +27,6 @@ export function phongChoXem(tatCaPhong, patients) {
   return [...song, ...daXoa, ...matDau];
 }
 
-/** So sánh tự nhiên, không phân biệt hoa thường: G2 trước G10. */
-function soTuNhien(a, b) {
-  const ta = a.toLowerCase().match(/\d+|\D+/g) || [];
-  const tb = b.toLowerCase().match(/\d+|\D+/g) || [];
-  for (let i = 0; i < Math.min(ta.length, tb.length); i++) {
-    const x = ta[i], y = tb[i];
-    if (x === y) continue;
-    const sx = /^\d/.test(x), sy = /^\d/.test(y);
-    if (sx && sy) { const n = +x - +y; if (n) return n; if (x.length !== y.length) return x.length - y.length; continue; }
-    return x < y ? -1 : 1;
-  }
-  return ta.length - tb.length;
-}
-
-const soDong = (a, b) => (a.examDate < b.examDate ? -1 : a.examDate > b.examDate ? 1 : soSanhBe(a.p, b.p));
-
 /**
  * @param tuNgay, denNgay  'YYYY-MM-DD' (đưa ngược vẫn được)
  * @param rooms            tất cả phòng (kể cả đã xoá); hàm tự dùng phongChoXem
@@ -51,76 +35,28 @@ const soDong = (a, b) => (a.examDate < b.examDate ? -1 : a.examDate > b.examDate
  * @param cachXep          'ngay' | 'ma'
  * @returns { text, soNgay, soLuot, soMaGiuong, soBeChuaCoMa }
  *   soNgay = số ngày của khoảng (cả hai đầu); soLuot = số dòng bé; soMaGiuong = số nhóm phòng + mã (bé không mã mỗi dòng một nhóm).
+ * Từ 08/12/2026 (giai đoạn 1): nhóm theo phòng + mã, xếp (G2 trước G10) và soạn chữ do Rust làm (rust/src/tong_hop.rs).
  */
 export function tongHopNhieuNgay({ tuNgay, denNgay, rooms, patients, todosByPid, cachXep = 'ma' }) {
   const [tu, den] = tuNgay <= denNgay ? [tuNgay, denNgay] : [denNgay, tuNgay];
-  const soNgay = soNgayKhoang(tu, den);
   const ps = patients.filter((p) => alive(p) && p.examDate >= tu && p.examDate <= den);
   const dsPhong = phongChoXem(rooms, ps);
   const thuTuPhong = new Map(dsPhong.map((r, i) => [r.id, i]));
-  const tenPhong = (id) => dsPhong[thuTuPhong.get(id)].name.toUpperCase();
 
-  // Mỗi dòng bé thành một bản ghi đã dựng sẵn nội dung
+  // Mỗi dòng bé: tuổi tính theo ngày của chính dòng đó, việc còn sống đã xếp; Rust soạn phần còn lại
   const dong = ps.map((p) => {
     const todos = (todosByPid?.[p.id] || []).filter(alive).sort(soViecCuaBe);
-    const noiDung = todos.length ? todos.map((t) => t.text + (t.done ? '' : ' (chưa xong)')).join('; ') : 'Tiếp tục y lệnh cũ';
     const c = tuoiCuaDong(p, parseIso(p.examDate)); // v9.6: ngày tính tuổi = ngayTinhTuoi(p) (bé sinh sau nửa đêm)
-    const parts = [];
-    if (!c.err) parts.push(c.pma);
-    if (p.wt) parts.push(p.wt + ' g');
-    parts.push(noiDung);
-    const ma = String(p.code || '').trim();
-    return { p, examDate: p.examDate, roomId: p.roomId, ma, noi: parts.join(' - '), ghiChu: p.note && p.note.trim() ? 'Ghi chú: ' + p.note.trim() : '' };
+    return {
+      exam: p.examDate,
+      phong: thuTuPhong.get(p.roomId),
+      ma: String(p.code || ''),
+      pma: c.err ? null : c.pma,
+      can: p.wt ? String(p.wt) : null,
+      ghi_chu: typeof p.note === 'string' ? p.note : null,
+      viec: todos.map((t) => ({ text: String(t.text), done: !!t.done })),
+      khoa: khoaBe(p)
+    };
   });
-  const dongLines = (d, truoc) => [truoc + d.noi, ...(d.ghiChu ? [d.ghiChu] : [])];
-
-  // Nhóm theo phòng + mã (bé không mã: mỗi dòng một nhóm)
-  const nhom = new Map();
-  [...dong].sort(soDong).forEach((d, i) => {
-    const key = d.ma ? d.roomId + '\u0000' + d.ma.toLowerCase() : d.roomId + '\u0000\u0001' + i;
-    if (!nhom.has(key)) nhom.set(key, { roomId: d.roomId, ma: d.ma, dong: [] });
-    nhom.get(key).dong.push(d);
-  });
-  const soMaGiuong = nhom.size;
-  const soBeChuaCoMa = dong.filter((d) => !d.ma).length;
-
-  const base = { soNgay, soLuot: dong.length, soMaGiuong, soBeChuaCoMa };
-  if (!dong.length) return { ...base, text: 'Chưa có bệnh nhân trong khoảng này.' };
-
-  const khac = tu.slice(0, 4) !== den.slice(0, 4);
-  const dau = 'TỔNG HỢP ' + (khac ? dmy(tu) : dm(tu)) + ' - ' + dmy(den);
-  const khoi = [];
-
-  if (cachXep === 'ngay') {
-    // Chia một lượt theo ngày, rồi mỗi ngày chia một lượt theo phòng (không lọc lại cả danh sách cho từng ngày, từng phòng)
-    const theoNgay = nhomTheo(dong, (d) => d.examDate);
-    for (const ngay of [...theoNgay.keys()].sort()) {
-      const theoPhong = nhomTheo(theoNgay.get(ngay).sort((a, b) => soSanhBe(a.p, b.p)), (d) => d.roomId);
-      let dauNgay = true;
-      for (const r of dsPhong) {
-        const trongPhong = theoPhong.get(r.id);
-        if (!trongPhong) continue;
-        const lines = [];
-        if (dauNgay) { lines.push('NGÀY ' + dm(ngay)); dauNgay = false; }
-        lines.push(tenPhong(r.id));
-        for (const d of trongPhong) lines.push(...dongLines(d, (d.ma || 'Chưa có mã') + ': '));
-        khoi.push(lines.join('\n'));
-      }
-    }
-  } else {
-    const ds = [...nhom.values()].sort((a, b) => {
-      if (a.roomId !== b.roomId) return thuTuPhong.get(a.roomId) - thuTuPhong.get(b.roomId);
-      if (!!a.ma !== !!b.ma) return a.ma ? -1 : 1; // bé có mã trước, bé chưa có mã sau
-      if (a.ma) return soTuNhien(a.ma, b.ma);
-      return soDong(a.dong[0], b.dong[0]);
-    });
-    for (const g of ds) {
-      const lines = [tenPhong(g.roomId) + ' - ' + (g.ma || 'Chưa có mã')];
-      for (const d of g.dong) lines.push(...dongLines(d, dm(d.examDate) + ': '));
-      khoi.push(lines.join('\n'));
-    }
-  }
-
-  const text = [dau, '', khoi.join('\n\n')].join('\n');
-  return { ...base, text };
+  return rs.tong_hop_nhieu_ngay({ tu, den, ten_phong: dsPhong.map((r) => String(r.name)), dong, theo_ngay: cachXep === 'ngay' });
 }

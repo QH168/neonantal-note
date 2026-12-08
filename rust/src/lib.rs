@@ -6,9 +6,11 @@
 
 pub mod danh_sach;
 pub mod gop;
+pub mod hai_ngay;
 pub mod js;
 pub mod lam_sang;
 pub mod ngay;
+pub mod tong_hop;
 pub mod viet_tat;
 
 use ngay::Ngay;
@@ -286,4 +288,74 @@ pub fn phong_dich_chep(ds: JsValue) -> Result<JsValue, JsError> {
         Some(x) => ra_js(&x),
         None => Ok(JsValue::NULL),
     }
+}
+
+// ---------- Tổng hợp nhiều ngày (tong-hop.js) ----------
+
+#[wasm_bindgen]
+pub fn tong_hop_nhieu_ngay(dau_vao: JsValue) -> Result<JsValue, JsError> {
+    let v: tong_hop::DauVao = vao(dau_vao)?;
+    ra_js(&tong_hop::tong_hop(&v))
+}
+
+// ---------- Xem 2 ngày, giao tour (hai-ngay.js) ----------
+
+#[wasm_bindgen]
+pub fn chuan_ma(s: &str) -> String {
+    hai_ngay::chuan_ma(s)
+}
+
+#[wasm_bindgen]
+pub fn khoa_ma(s: &str) -> String {
+    hai_ngay::khoa_ma(s)
+}
+
+#[wasm_bindgen]
+pub fn chuan_chu(s: &str) -> String {
+    hai_ngay::chuan_chu(s)
+}
+
+#[wasm_bindgen]
+pub fn ten_phong_ngan(s: &str) -> String {
+    hai_ngay::ten_phong_ngan(s)
+}
+
+#[wasm_bindgen]
+pub fn muc_tang_giam_can(qua: JsValue, nay: JsValue) -> Result<JsValue, JsError> {
+    match hai_ngay::muc_tang_giam_can(&vao(qua)?, &vao(nay)?) {
+        Some(x) => ra_js(&x),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+#[wasm_bindgen]
+pub fn sap_viec_be(ds: JsValue) -> Result<Vec<u32>, JsError> {
+    let ds: Vec<hai_ngay::KhoaViecBe> = vao(ds)?;
+    Ok(danh_sach::sap_theo(&ds, hai_ngay::so_sanh_viec_be))
+}
+
+#[wasm_bindgen]
+pub fn chu_so_ngay_sinh(raw: &str) -> String {
+    hai_ngay::chu_so_ngay_sinh(raw)
+}
+
+/// Trả [[số hôm qua | -1, số hôm nay | -1], ...].
+#[wasm_bindgen]
+pub fn ghep_hai_ngay(q: JsValue, h: JsValue) -> Result<JsValue, JsError> {
+    let q: Vec<hai_ngay::DongGhep> = vao(q)?;
+    let h: Vec<hai_ngay::DongGhep> = vao(h)?;
+    ra_js(&hai_ngay::ghep(&q, &h))
+}
+
+#[wasm_bindgen]
+pub fn sap_the(ds: JsValue) -> Result<Vec<u32>, JsError> {
+    let ds: Vec<hai_ngay::KhoaThe> = vao(ds)?;
+    Ok(danh_sach::sap_theo(&ds, hai_ngay::so_sanh_the))
+}
+
+#[wasm_bindgen]
+pub fn soan_giao_tour(the: JsValue, hom_qua: &str, hom_nay: &str, so_viec_con: f64, bat: Vec<u8>) -> Result<String, JsError> {
+    let the: Vec<hai_ngay::TheGiao> = vao(the)?;
+    let b = |i: usize| bat.get(i).is_some_and(|x| *x != 0);
+    Ok(hai_ngay::soan_giao_tour(&the, hom_qua, hom_nay, so_viec_con, [b(0), b(1), b(2), b(3)]))
 }

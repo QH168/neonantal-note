@@ -1,8 +1,12 @@
 // Chế độ 2 ngày và tổng hợp giao tour (v9.6). Hàm thuần: không chạm giao diện hay CSDL; hàm dùng đồng hồ nhận `now`.
 // "Hôm qua" / "hôm nay" ở đây là NGÀY LÀM VIỆC (xem ngayLamViec trong dates.js). Tuổi luôn tính theo NGÀY LỊCH của `now`.
 import { calcAge, ngayTinhTuoi, parseDob } from './clinical.js';
-import { p2, parseIso, fmtDM as dm, fmtDMY as dmy } from './dates.js';
-import { soSanhBe } from './thu-tu.js';
+import { p2, parseIso } from './dates.js';
+import { khoaBe } from './thu-tu.js';
+import { sapViec } from './viec.js';
+import rs from './rust.js';
+// Từ 08/12/2026 (giai đoạn 1): chuẩn mã/chữ, tên phòng ngắn, đọc cân, ghép bé hai ngày, thứ tự thẻ/việc và văn bản giao tour
+// do Rust làm (rust/src/hai_ngay.rs). Ở đây lắp thẻ (giữ chính các dòng gốc) và đổi giờ máy (cửa sổ đêm qua, giờ ghi).
 import { phongChoXem } from './tong-hop.js';
 import { MOC_MAC_DINH } from './cai-dat.js';
 import { alive, nhomTheo } from './chung.js';
@@ -10,10 +14,10 @@ import { alive, nhomTheo } from './chung.js';
 /** Giờ bắt đầu "đêm qua" (phút từ 00:00): 16:00 (bác sĩ duyệt, câu 2). */
 export const GIO_BAT_DAU_DEM_MAC_DINH = 960;
 
-const chuanMa = (s) => String(s ?? '').normalize('NFC').trim();
-const khoaMa = (s) => chuanMa(s).toLowerCase();
-const chuanChu = (s) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
-const laIso = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const chuanMa = (s) => rs.chuan_ma(String(s ?? ''));
+const khoaMa = (s) => rs.khoa_ma(String(s ?? ''));
+const chuanChu = (s) => rs.chuan_chu(String(s ?? ''));
+const laIso = (s) => typeof s === 'string' && rs.la_ngay_iso(s);
 const laMs = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const phutHopLe = (v, macDinh) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1440 ? Math.floor(v) : macDinh);
 
@@ -26,36 +30,20 @@ export function gioHhmm(ms) {
 
 /** 'Phòng 1' → 'P1' CHỈ khi tên đúng dạng "Phòng <số>"; tên khác giữ nguyên (đã bỏ khoảng trắng hai đầu). */
 export function tenPhongNgan(ten) {
-  const s = chuanMa(ten);
-  const m = /^Phòng (\d+)$/.exec(s);
-  return m ? 'P' + m[1] : s;
+  return rs.ten_phong_ngan(String(ten ?? ''));
 }
 
 // ---------- Cân nặng ----------
 // Đọc cân thành số gram: số nguyên 100..9999, có thể có chữ g cuối ("1850", "1850 g"). Dấu chấm, phẩy, đơn vị khác,
 // chữ lẫn trong số, số ngoài khoảng đều KHÔNG đọc được (trả null) — không đoán.
-function docCan(v) {
-  let n;
-  if (typeof v === 'number') n = v;
-  else {
-    const s = String(v ?? '').trim().replace(/\s*g$/i, '');
-    if (!/^\d{1,5}$/.test(s)) return null;
-    n = Number(s);
-  }
-  return Number.isInteger(n) && n >= 100 && n <= 9999 ? n : null;
-}
+const can = (v) => (typeof v === 'number' ? { la_so: true, so: v, chu: '' } : { la_so: false, so: 0, chu: String(v ?? '') });
 
 /**
  * Mức tăng giảm cân = hôm nay − hôm qua. Chỉ khi CẢ HAI cân đọc được thành số; thiếu hoặc lạ → null.
  * @returns { gram, huong: 'tang'|'giam'|'khong-doi', text: 'tăng 20 g' | 'giảm 40 g' | 'không đổi' } hoặc null
  */
 export function mucTangGiamCan(canHomQua, canHomNay) {
-  const a = docCan(canHomQua), b = docCan(canHomNay);
-  if (a === null || b === null) return null;
-  const gram = b - a;
-  if (gram > 0) return { gram, huong: 'tang', text: `tăng ${gram} g` };
-  if (gram < 0) return { gram, huong: 'giam', text: `giảm ${-gram} g` };
-  return { gram: 0, huong: 'khong-doi', text: 'không đổi' };
+  return rs.muc_tang_giam_can(can(canHomQua), can(canHomNay));
 }
 
 // ---------- Cửa sổ "đêm qua" ----------
@@ -72,9 +60,11 @@ function cuaSoDem(ngayHomQua, ngayHomNay, mocPhut, gioBatDauDem) {
 const trongCuaSo = (ms, w) => laMs(ms) && ms >= w.tu && ms < w.den;
 
 // ---------- Việc ----------
-const soViecTrongBe = (a, b) => ((a.order || 0) - (b.order || 0)) || ((a.createdAt || 0) - (b.createdAt || 0))
-  || String(a.id ?? '').localeCompare(String(b.id ?? ''));
-const viecSongCuaBe = (todosByPid, id) => (todosByPid?.[id] || []).filter(alive).sort(soViecTrongBe);
+const khoaViecBe = (t) => ({ order: Number(t.order || 0), tao: Number(t.createdAt || 0), id: String(t.id ?? '') });
+const viecSongCuaBe = (todosByPid, id) => {
+  const ds = (todosByPid?.[id] || []).filter(alive);
+  return Array.from(rs.sap_viec_be(ds.map(khoaViecBe)), (i) => ds[i]);
+};
 
 /**
  * "Còn từ hôm qua" của tab Việc: việc chưa xong, chưa xoá của ĐÚNG ngày làm việc trước (không gồm ngày xa hơn).
@@ -84,9 +74,8 @@ const viecSongCuaBe = (todosByPid, id) => (todosByPid?.[id] || []).filter(alive)
  */
 export function viecConTuHomQua(tasks, { homQua, homNay, mocPhut, gioBatDauDem } = {}) {
   const w = cuaSoDem(homQua, homNay, mocPhut, gioBatDauDem);
-  return (tasks || [])
-    .filter((t) => alive(t) && !t.done && t.date === homQua)
-    .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id ?? '').localeCompare(String(b.id ?? '')))
+  const ds = sapViec((tasks || []).filter((t) => alive(t) && !t.done && t.date === homQua)); // chưa xong cả: xếp theo createdAt rồi id
+  return ds
     .map((task) => {
       const gioGhi = gioHhmm(task.createdAt);
       const trongDem = trongCuaSo(task.createdAt, w);
@@ -156,13 +145,7 @@ function ngaySinhDeSo(p, now) {
   if (!raw) return null;
   const moc = ngayTinhTuoi(p);
   const r = parseDob(raw, moc ? parseIso(moc) : now);
-  return { t: r.date ? r.date.getTime() : null, s: raw.toLowerCase().replace(/[^0-9a-z]/g, '') };
-}
-function cungNgaySinh(a, b, now) {
-  const x = ngaySinhDeSo(a, now), y = ngaySinhDeSo(b, now);
-  if (!x || !y) return true; // một bên không ghi thì không có gì để so
-  if (x.t !== null && y.t !== null) return x.t === y.t;
-  return x.s === y.s;
+  return { t: r.date ? r.date.getTime() : null, s: rs.chu_so_ngay_sinh(raw) };
 }
 
 /**
@@ -206,21 +189,10 @@ export function ghepHaiNgay({ homQua, homNay, rooms = [], todosByPid = {}, mocPh
   const w = cuaSoDem(ngayQ, ngayH, mocPhut, gioBatDauDem);
 
   const khoa = (p) => (khoaMa(p.code) ? p.roomId + '\u0000' + khoaMa(p.code) : null);
-  const dem = (ds) => { const m = new Map(); for (const p of ds) { const k = khoa(p); if (k) m.set(k, (m.get(k) || 0) + 1); } return m; };
-  const demQ = dem(q), demH = dem(h);
-  const hDuyNhat = new Map();
-  for (const p of h) { const k = khoa(p); if (k && demH.get(k) === 1) hDuyNhat.set(k, p); }
-
-  const capDoi = [];
-  const daDung = new Set();
-  for (const p of [...q].sort(soSanhBe)) {
-    const k = khoa(p);
-    let doi = k && demQ.get(k) === 1 ? hDuyNhat.get(k) || null : null;
-    if (doi && !cungNgaySinh(p, doi, now)) doi = null;
-    if (doi) daDung.add(doi.id);
-    capDoi.push([p, doi]);
-  }
-  for (const p of [...h].sort(soSanhBe)) if (!daDung.has(p.id)) capDoi.push([null, p]);
+  // Luật ghép (phòng + mã duy nhất mỗi bên, ngày sinh không khác) do Rust làm; ở đây đưa khoá của từng dòng.
+  const dongGhep = (p) => ({ khoa: khoa(p), ngay_sinh: ngaySinhDeSo(p, now), be: khoaBe(p) });
+  const capDoi = rs.ghep_hai_ngay(q.map(dongGhep), h.map(dongGhep))
+    .map(([i, j]) => [i < 0 ? null : q[i], j < 0 ? null : h[j]]);
 
   const taoThe = (pq, ph) => {
     const goc = ph || pq;
@@ -262,13 +234,8 @@ export function ghepHaiNgay({ homQua, homNay, rooms = [], todosByPid = {}, mocPh
   };
 
   const dsThe = capDoi.map(([pq, ph]) => taoThe(pq, ph));
-  dsThe.sort((a, b) => {
-    const pa = thuTuPhong.get(a.the.roomId), pb = thuTuPhong.get(b.the.roomId);
-    if (pa !== pb) return pa - pb;
-    if (a.coHomNay !== b.coHomNay) return a.coHomNay ? -1 : 1;
-    return soSanhBe(a.goc, b.goc);
-  });
-  const the = dsThe.map((x) => x.the);
+  const thuTu = rs.sap_the(dsThe.map((x) => ({ phong: thuTuPhong.get(x.the.roomId) ?? NaN, co_nay: x.coHomNay, be: khoaBe(x.goc) })));
+  const the = Array.from(thuTu, (i) => dsThe[i].the);
 
   const theTheoPhong = nhomTheo(the, (t) => t.roomId);
   const phong = [];
@@ -305,25 +272,15 @@ const TIEU_DE_NHOM = [
   ['beOnDinh', 'BÉ ỔN ĐỊNH'],
 ];
 
-function dongGiaoTour(the, coGhiChu) {
-  const parts = [the.tenNgan, the.ma || 'Chưa có mã'];
-  if (the.moiDemQua && the.gioVao) parts.push('vào ' + the.gioVao);
-  if (the.tuoi) parts.push(the.tuoi.pma);
-  if (the.hienThi.wt) {
-    const tg = the.tangGiamCan && the.tangGiamCan.gram !== 0 ? ', ' + the.tangGiamCan.text : '';
-    parts.push(the.hienThi.wt + ' g' + tg);
-  }
-  if (the.chiCoHomQua) parts.push('chưa có trong danh sách hôm nay');
-  if (the.chiCoHomNay) parts.push('mới vào hôm nay');
-  const lines = [parts.join(' - ')];
-  for (const t of [...the.viecConHomNay, ...the.viecConTuHomQua]) lines.push('- ' + chuanMa(t.text));
-  if (coGhiChu) {
-    const nay = chuanMa(the.homNay?.note), qua = chuanMa(the.homQua?.note);
-    if (nay) lines.push('Ghi chú: ' + nay);
-    if (qua && chuanChu(qua) !== chuanChu(nay)) lines.push('Ghi chú hôm qua: ' + qua);
-  }
-  return lines;
-}
+/** Phần của một thẻ mà Rust cần để soạn dòng giao tour. */
+const theChoRust = (t) => ({
+  nhom: nhomGiaoTour(t), ten_ngan: String(t.tenNgan), ma: String(t.ma || ''), moi_dem_qua: !!t.moiDemQua,
+  gio_vao: String(t.gioVao || ''), pma: t.tuoi ? String(t.tuoi.pma) : null, wt: String(t.hienThi.wt || ''),
+  tang_giam: t.tangGiamCan ? [t.tangGiamCan.gram, String(t.tangGiamCan.text)] : null,
+  chi_co_hom_qua: !!t.chiCoHomQua, chi_co_hom_nay: !!t.chiCoHomNay,
+  viec: [...t.viecConHomNay, ...t.viecConTuHomQua].map((v) => String(v.text ?? '')),
+  ghi_chu_nay: String(t.homNay?.note ?? ''), ghi_chu_qua: String(t.homQua?.note ?? '')
+});
 
 /**
  * Văn bản giao tour. ghep = kết quả ghepHaiNgay. bat = { beMoi, viecConLai, beOnDinh, ghiChu } (mặc định bật ba nhóm, tắt ghi chú).
@@ -334,20 +291,10 @@ function dongGiaoTour(the, coGhiChu) {
 export function soanGiaoTour({ ghep, bat }) {
   const b = { beMoi: true, viecConLai: true, beOnDinh: true, ghiChu: false, ...(bat || {}) };
   const { the, homQua, homNay } = ghep;
-  const khacNam = homQua.slice(0, 4) !== homNay.slice(0, 4);
-  const dau = 'GIAO TOUR ' + (khacNam ? dmy(homQua) : dm(homQua)) + ' - ' + dmy(homNay);
   const theoNhom = nhomTheo(the, nhomGiaoTour);
   const nhom = Object.fromEntries(TIEU_DE_NHOM.map(([ma]) => [ma, (theoNhom.get(ma) || []).map((t) => t.key)]));
   const soMoiDemQua = nhom.beMoi.length; // nhóm 'beMoi' = đúng các bé mới đêm qua (nhomGiaoTour)
   const kq = { soBe: the.length, soMoiDemQua, soViecCon: ghep.soViecCon, nhom };
-  if (!the.length) return { ...kq, text: dau + '\nChưa có bé trong 2 ngày.' };
-
-  const khoi = [dau + '\n' + `${the.length} bé. ${soMoiDemQua} mới đêm qua. ${ghep.soViecCon} việc còn lại.`];
-  for (const [ma, tieuDe] of TIEU_DE_NHOM) {
-    if (!b[ma]) continue;
-    const ds = theoNhom.get(ma);
-    if (!ds) continue;
-    khoi.push([tieuDe, ...ds.flatMap((t) => dongGiaoTour(t, !!b.ghiChu))].join('\n'));
-  }
-  return { ...kq, text: khoi.join('\n\n') };
+  const batRs = Uint8Array.from([b.beMoi, b.viecConLai, b.beOnDinh, b.ghiChu], (x) => (x ? 1 : 0));
+  return { ...kq, text: rs.soan_giao_tour(the.map(theChoRust), String(homQua), String(homNay), Number(ghep.soViecCon), batRs) };
 }
