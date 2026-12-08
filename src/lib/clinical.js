@@ -1,18 +1,18 @@
 // Tính tuần tuổi và soạn tổng hợp y lệnh. Giữ đúng quy tắc của prototype.
-import { p2, parseIso, ngayLichCuaMs } from './dates.js';
+// Từ 08/12/2026 (giai đoạn 1): phép tính nằm trong phần Rust (rust/src/lam_sang.rs); tệp này chỉ đổi dữ liệu của app
+// sang dạng Rust cần (chuỗi, ngày lịch) rồi đổi kết quả về như cũ. Tên hàm, tham số và kết quả không đổi.
+import { ngayLichCuaMs } from './dates.js';
 import { nhomTheo } from './chung.js';
+import rs from './rust.js';
+
+const nam = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()];
 
 /**
  * Đọc tuổi thai lúc sinh. Chấp nhận: 346, 34w6d, 34w6, 34+6, 34 6, 34.6, 34,6, 34/6, 34 (= 34w0d).
  * Trả về { w, d, days } hoặc null nếu không hợp lệ.
  */
 export function parseGa(ga) {
-  const s = String(ga || '').trim().toLowerCase().replace(/tuần|tuan/g, 'w').replace(/ngày|ngay/g, 'd');
-  const m = /^(\d{2})\s*(?:w|\+|\.|,|\/|-|\s)?\s*(\d{1,2})?\s*d?$/.exec(s);
-  if (!m) return null;
-  const w = +m[1], d = m[2] === undefined ? 0 : +m[2];
-  if (d > 6 || w < 20 || w > 45) return null;
-  return { w, d, days: w * 7 + d };
+  return rs.doc_tuoi_thai(String(ga || ''));
 }
 
 /**
@@ -20,24 +20,12 @@ export function parseGa(ga) {
  * Không ghi năm: lấy năm nay, nếu ra ngày tương lai thì lùi về năm trước.
  */
 export function parseDob(dob, now = new Date()) {
-  const s = String(dob || '').trim();
-  let m = /^(\d{1,2})\s*[\/\-.\s]\s*(\d{1,2})(?:\s*[\/\-.\s]\s*(\d{2}|\d{4}))?$/.exec(s)
-    || /^(\d{2})(\d{2})(\d{2}|\d{4})?$/.exec(s);
-  if (!m) return { err: 'Ngày sinh nhập dạng ngày + tháng, ví dụ 0810 hoặc 08/10.' };
-  const dd = +m[1], mm = +m[2];
-  let y = m[3] ? +m[3] : null;
-  if (y !== null && y < 100) y += 2000;
-  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let d = new Date(y ?? now.getFullYear(), mm - 1, dd);
-  if (mm < 1 || mm > 12 || d.getDate() !== dd) return { err: `Ngày sinh "${s}" không có thật, hãy kiểm tra lại.` };
-  if (y === null && d > t0) d = new Date(now.getFullYear() - 1, mm - 1, dd);
-  if (d > t0) return { err: 'Ngày sinh đang sau ngày hôm nay, hãy kiểm tra lại.' };
-  return { date: d };
+  const r = rs.doc_ngay_sinh(String(dob || ''), ...nam(now));
+  return typeof r === 'string' ? { err: r } : { date: new Date(r[0], r[1] - 1, r[2]) };
 }
 
 export function gaFmt(ga) {
-  const g = parseGa(ga);
-  return g ? `${g.w}w${g.d}d` : '';
+  return rs.ghi_tuoi_thai(String(ga || ''));
 }
 
 /**
@@ -45,26 +33,16 @@ export function gaFmt(ga) {
  * dob dạng ddmm; năm = năm nay, nếu ra ngày tương lai thì lùi về năm trước.
  */
 export function calcAge(p, now = new Date()) {
-  const g = parseGa(p.ga);
-  if (!g) {
-    return { err: String(p.ga || '').trim()
-      ? `Chưa đọc được tuổi thai "${String(p.ga).trim()}". Nhập ví dụ 346, 34w6d hoặc 34+6 (từ 20 đến 45 tuần).`
-      : 'Chưa nhập tuổi thai lúc sinh (ví dụ 346 = 34w6d).' };
-  }
-  if (!String(p.dob || '').trim()) return { err: 'Chưa nhập ngày sinh (ví dụ 0810 = 08/10).' };
-  const b = parseDob(p.dob, now);
-  if (b.err) return { err: b.err };
-  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dob = b.date;
-  const age = Math.round((t0 - dob) / 86400000);
-  const tot = g.days + age;
-  return {
-    days: age + ' ngày',
-    pma: Math.floor(tot / 7) + 'w' + (tot % 7) + 'd' // luôn ghi đủ tuần + ngày, ví dụ 36w0d, 36w3d
-  };
+  return rs.tinh_tuoi(String(p.ga || ''), String(p.dob || ''), ...nam(now));
 }
 
-const laIso = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** Hai ngày của một dòng bé mà phần Rust cần: ngày khám (chuỗi) và ngày lịch lúc tạo dòng (giờ máy). */
+function haiNgay(p) {
+  const exam = typeof p?.examDate === 'string' ? p.examDate : null;
+  const c = p?.createdAt;
+  const ngayTao = typeof c === 'number' && Number.isFinite(c) && c > 0 ? ngayLichCuaMs(c) : null;
+  return [exam, ngayTao];
+}
 
 /**
  * Ngày dùng để tính tuổi cho một DÒNG BÉ ĐÃ QUA (xem lại ngày trước, tổng hợp nhiều ngày, giao tour) — v9.6.
@@ -75,11 +53,7 @@ const laIso = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
  * @returns 'YYYY-MM-DD' hoặc null
  */
 export function ngayTinhTuoi(p) {
-  const exam = laIso(p?.examDate) ? p.examDate : null;
-  const c = p?.createdAt;
-  const ngayTao = typeof c === 'number' && Number.isFinite(c) && c > 0 ? ngayLichCuaMs(c) : null;
-  if (exam && ngayTao) return ngayTao > exam ? ngayTao : exam;
-  return exam || ngayTao || null;
+  return rs.ngay_tinh_tuoi(...haiNgay(p)) ?? null;
 }
 
 /**
@@ -87,8 +61,7 @@ export function ngayTinhTuoi(p) {
  * Trả giống calcAge: { days, pma } hoặc { err }.
  */
 export function tuoiCuaDong(p, now = new Date()) {
-  const iso = ngayTinhTuoi(p);
-  return calcAge(p, iso ? parseIso(iso) : now);
+  return rs.tuoi_cua_dong(String(p.ga || ''), String(p.dob || ''), ...haiNgay(p), ...nam(now));
 }
 
 /**
@@ -98,31 +71,24 @@ export function tuoiCuaDong(p, now = new Date()) {
  * @param todosByPid { [patientId]: todo[] } (đã sắp thứ tự)
  */
 export function buildSummary({ rooms, patients, todosByPid, now = new Date(), ngayTruoc = false }) {
-  const dateStr = p2(now.getDate()) + '/' + p2(now.getMonth() + 1) + '/' + now.getFullYear();
-  const blocks = [];
   const theoPhong = nhomTheo(patients, (p) => p.roomId); // chia một lượt, không lọc lại cả danh sách cho từng phòng
-  rooms.forEach((r) => {
-    const ps = theoPhong.get(r.id);
-    if (!ps) return;
-    const rb = [r.name.toUpperCase()];
-    ps.forEach((p, i) => {
-      const pend = (todosByPid[p.id] || []).filter((t) => !t.done);
-      // Hôm nay: theo ngày lịch của `now`. Ngày trước: theo ngày tính tuổi của chính dòng (bé sinh sau nửa đêm).
-      const c = ngayTruoc ? tuoiCuaDong(p, now) : calcAge(p, now);
-      // Phòng có từ 2 bé trở lên: đánh số thứ tự đầu dòng mỗi bé; phòng 1 bé thì không số.
-      const head = [(ps.length >= 2 ? (i + 1) + '. ' : '') + (p.code || 'Chưa có mã')];
-      if (!c.err) head.push(c.pma);
-      if (p.wt) head.push(p.wt + ' g');
-      if (!pend.length) head.push('Tiếp tục y lệnh cũ');
-      if (i > 0) rb.push('');
-      rb.push(head.join(' - '));
-      pend.forEach((t) => rb.push('- ' + t.text));
-      if (p.note && p.note.trim()) rb.push('Ghi chú: ' + p.note.trim());
-    });
-    blocks.push(rb.join('\n'));
-  });
-  if (!blocks.length) return 'KHÁM SÁNG ' + dateStr + '\nChưa có bệnh nhân trong danh sách ' + (ngayTruoc ? 'ngày này.' : 'hôm nay.');
-  return ['KHÁM SÁNG ' + dateStr, '', blocks.join('\n\n')].join('\n');
+  const phong = rooms.map((r) => ({
+    ten: String(r.name),
+    be: (theoPhong.get(r.id) || []).map((p) => {
+      const [exam, ngayTao] = haiNgay(p);
+      return {
+        ma: p.code ? String(p.code) : null,
+        can: p.wt ? String(p.wt) : null,
+        ghi_chu: typeof p.note === 'string' ? p.note : null,
+        ga: String(p.ga || ''),
+        dob: String(p.dob || ''),
+        exam,
+        ngay_tao: ngayTao,
+        viec_con: (todosByPid[p.id] || []).filter((t) => !t.done).map((t) => String(t.text))
+      };
+    })
+  }));
+  return rs.soan_tong_hop(phong, ...nam(now), !!ngayTruoc);
 }
 
 /** Chép văn bản vào bộ nhớ tạm; có cách dự phòng cho Safari cũ. */

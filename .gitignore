@@ -2,3 +2,5 @@ node_modules/
 dist/
 dist-thu/
 anh-chup/
+rust/target/
+rust/pkg/

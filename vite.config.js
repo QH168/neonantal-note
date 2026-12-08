@@ -29,7 +29,7 @@ export default defineConfig({
         ]
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,wasm}'], // wasm: phần tính toán viết bằng Rust, phải lưu sẵn để dùng khi mất mạng
         // Lưu phông chữ Be Vietnam Pro để dùng khi không có mạng
         runtimeCaching: [{
           urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/,

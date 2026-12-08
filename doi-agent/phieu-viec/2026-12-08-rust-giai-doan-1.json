@@ -1,0 +1,42 @@
+{
+  "ten": "Viết lại app bằng Rust — giai đoạn 1: chuyển phần tính toán sang Rust, giao diện React giữ nguyên",
+  "ngay": "2026-12-08",
+  "khuVuc": "Khung chung",
+  "loai": "lon",
+  "canBacSiDuyet": true,
+  "bacSiDuyet": "08/12/2026: duyệt cả kế hoạch một lần, gồm 4 thư viện Rust (wasm-bindgen, serde, serde-wasm-bindgen, unicode-normalization), công cụ wasm-bindgen-cli, sửa tệp triển khai GitHub, thêm .wasm vào danh sách lưu sẵn khi mất mạng, thêm lệnh đóng gói Rust vào package.json (không thêm thư viện npm).",
+  "agent": ["dieu-phoi"],
+  "fileDuocSua": [
+    "rust/**",
+    "src/lib/*.js",
+    "src/main.jsx",
+    "scripts/dung-rust.mjs",
+    "package.json",
+    "vite.config.js",
+    ".github/workflows/main.yml",
+    ".gitignore",
+    "tests/*.test.js"
+  ],
+  "keHoach": [
+    "1. Khung: thư mục rust/, scripts/dung-rust.mjs, src/lib/rust.js, src/main.jsx nạp Rust trước khi vẽ app",
+    "2. Ngày tháng và tính tuần tuổi (dates.js, clinical.js)",
+    "3. Viết tắt (viet-tat.js)",
+    "4. Gộp sao lưu (merge.js)",
+    "5. Việc, lịch, phòng, thứ tự bé (viec.js, lich.js, phong.js, thu-tu.js, chung.js)",
+    "6. Tổng hợp y lệnh nhiều ngày và xem 2 ngày (tong-hop.js, hai-ngay.js)",
+    "7. Tab Giờ (gio.js)",
+    "8. Kiểm tra toàn bộ, so từng kết quả với bản JS cũ, chụp màn hình, thử khi mất mạng; xin bật quyền đẩy một lần, đẩy nhánh và gộp vào main"
+  ],
+  "giuNguyen": [
+    "actions.js, backup.js, cai-dat.js, vuot.js, cham-hai-lan.js ở JavaScript (gắn với trình duyệt; chuyển ở giai đoạn 2)",
+    "Hàm nhận hàm khác làm tham số (nhomTheo, alive) và hàm đổi qua lại với Date của trình duyệt ở JavaScript"
+  ],
+  "tieuChiDat": [
+    "Bác sĩ không thấy gì khác: giao diện, link, dữ liệu trong máy, file sao lưu y như cũ",
+    "npm test đạt (bộ kiểm tra cũ chạy thẳng lên phần Rust) và cargo test đạt",
+    "So từng kết quả bản Rust với bản JS cũ trên hàng trăm nghìn đầu vào: không lệch",
+    "App mở được khi mất mạng (tệp .wasm được lưu sẵn)",
+    "Ảnh chụp giao diện không lệch ảnh chuẩn"
+  ],
+  "ghiChu": "Nhánh rust-giai-doan-1. Đẩy nhánh rust-* chỉ chạy kiểm thử trên GitHub, không đăng lên app. Theo dieu-phoi bước 10: xin bác sĩ bật quyền đẩy trước khi đẩy."
+}

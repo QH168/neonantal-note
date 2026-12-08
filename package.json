@@ -4,10 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "rust": "node scripts/dung-rust.mjs",
+    "predev": "node scripts/dung-rust.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/dung-rust.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "chup": "npm run build && node scripts/chup-giao-dien.mjs dist",
+    "pretest": "node scripts/dung-rust.mjs",
     "test": "node --test tests/merge.test.js tests/clinical.test.js tests/ca-chuan.test.js tests/luat.test.js tests/ban-do.test.js tests/thu-tu.test.js tests/viec.test.js tests/viet-tat.test.js tests/lich.test.js tests/tong-hop.test.js tests/ngay-lam-viec.test.js tests/hai-ngay.test.js tests/phong.test.js tests/chung.test.js tests/ban-phim.test.js tests/cham-hai-lan.test.js tests/gio.test.js"
   },
   "dependencies": {

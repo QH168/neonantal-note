@@ -1,7 +1,8 @@
 name: Deploy lên GitHub Pages
 on:
   push:
-    branches: [main]
+    # rust-*: nhánh chuyển sang Rust chỉ được kiểm thử, KHÔNG đăng lên app (xem điều kiện ở bước đăng).
+    branches: [main, 'rust-*']
   workflow_dispatch:
 
 permissions:
@@ -17,15 +18,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      # Phần tính toán viết bằng Rust (thư mục rust/, bác sĩ duyệt 08/12/2026): cài đích WebAssembly và wasm-bindgen.
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        id: wasm-bindgen
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
+      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: cargo test --manifest-path rust/Cargo.toml
       - run: npm install
       - run: npm test
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:

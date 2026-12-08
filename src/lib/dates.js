@@ -1,5 +1,8 @@
 // Tiện ích ngày tháng. Dùng chuỗi 'YYYY-MM-DD' theo giờ máy (không dùng toISOString vì lệch UTC+7).
 import { MOC_MAC_DINH } from './cai-dat.js';
+import rs from './rust.js';
+// Từ 08/12/2026 (giai đoạn 1): ngày làm việc, cộng ngày và cách ghi ngày do phần Rust tính (rust/src/ngay.rs).
+// Các hàm đổi qua lại với Date của trình duyệt (isoOf, parseIso, ngayLichCuaMs) vẫn ở đây vì chúng dùng giờ máy.
 export const p2 = (n) => String(n).padStart(2, '0');
 export const isoOf = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const todayIso = () => isoOf(new Date());
@@ -15,9 +18,8 @@ export const ngayLichCuaMs = (ms) => isoOf(new Date(ms));
  */
 export function ngayLamViec(now = new Date(), mocPhut = MOC_MAC_DINH) {
   const d = now instanceof Date ? now : new Date(now);
-  const moc = Number.isFinite(mocPhut) && mocPhut >= 0 && mocPhut < 1440 ? Math.floor(mocPhut) : MOC_MAC_DINH;
-  const phutTrongNgay = d.getHours() * 60 + d.getMinutes();
-  return isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (phutTrongNgay < moc ? 1 : 0)));
+  return rs.ngay_lam_viec(d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(),
+    typeof mocPhut === 'number' ? mocPhut : NaN);
 }
 
 /**
@@ -33,15 +35,8 @@ export const parseIso = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
-export const addDays = (iso, n) => {
-  const d = parseIso(iso);
-  return isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
-};
-const DAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-export const fmtLong = (d) => `${DAYS[d.getDay()]}, ${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
-export const fmtDM = (iso) => {
-  const d = parseIso(iso);
-  return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}`;
-};
+export const addDays = (iso, n) => rs.cong_ngay(iso, n);
+export const fmtLong = (d) => rs.ngay_dai(d.getFullYear(), d.getMonth() + 1, d.getDate());
+export const fmtDM = (iso) => rs.ngay_thang(iso);
 /** 'dd/mm/yyyy' của một ngày 'YYYY-MM-DD'. */
-export const fmtDMY = (iso) => fmtDM(iso) + '/' + parseIso(iso).getFullYear();
+export const fmtDMY = (iso) => rs.ngay_thang_nam(iso);

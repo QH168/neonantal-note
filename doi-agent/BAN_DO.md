@@ -7,6 +7,7 @@
 ## 1. Thông tin cố định (không bao giờ đổi)
 
 - App web (PWA) React + Vite. Dữ liệu nằm trong từng máy (IndexedDB qua Dexie). Không có máy chủ giữ dữ liệu.
+- **Từ 08/12/2026 (giai đoạn 1 chuyển sang Rust, bác sĩ duyệt):** phần tính toán viết bằng Rust trong `rust/` (`rust/src/*.rs`), đóng gói thành WebAssembly bằng `scripts/dung-rust.mjs` (ra `rust/pkg/`, không đưa lên kho; `npm test`, `npm run build`, `npm run dev` tự chạy trước). Các tệp `src/lib/*.js` giữ nguyên tên hàm, bên trong gọi Rust qua `src/lib/rust.js`; `src/main.jsx` nạp Rust (`napRust`) trước khi vẽ app. Sửa luật tính toán → sửa tệp `.rs` và chạy cả `cargo test` (trong `rust/`) lẫn `npm test`. Thư viện Rust được duyệt: wasm-bindgen, serde, serde-wasm-bindgen, unicode-normalization; công cụ: wasm-bindgen-cli cùng bản.
 - Link: https://qh168.github.io/neonantal-note/ — giữ nguyên; đổi link là mất dữ liệu trên máy.
 - Chỉ dùng mã/số giường, **không** có ô họ tên bệnh nhân.
 - Tên cơ sở dữ liệu `ghichu-sosinh`, khối `db.version(1)` không được sửa. Thêm cột/bảng → thêm `db.version(2)`.

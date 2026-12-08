@@ -151,3 +151,14 @@ Phiếu: `doi-agent/phieu-viec/2026-11-25-tab-gio-dot1-du-lieu.json`.
 4. Tab Khám: ô giờ kế tên, trống thì hiện đồng hồ chuông; chạm dòng bé vẫn mở chi tiết, nút máy tính chỉ đổi màu, vuốt "đã khám" không ghi giờ. Chi tiết bé: một ô giờ bên trái chip phòng. Chế độ 2 ngày chỉ hiện giờ.
 5. Màu: giờ người khác dùng xám than; báo "Không trùng" ~~trắng viền xanh dương~~ → từ 26/11/2026 (bác sĩ duyệt rà soát frontend-design): chữ xanh `--ktInk`, không nền, không viền, chấm tròn `--ktLine` ở đầu dòng (để khỏi giống nút). Không dùng tím và xanh lá ở tab này.
 6. Dữ liệu: `db.version(3)` bảng `gio_may`; `gioNhap`, `gioKham` trên dòng bé; không mang giờ sang ngày mới.
+
+## Chuyển sang Rust — giai đoạn 1 (bác sĩ duyệt 08/12/2026)
+Phiếu: `doi-agent/phieu-viec/2026-12-08-rust-giai-doan-1.json`. Bác sĩ duyệt kế hoạch một lần:
+- Phần tính toán (`src/lib/`) chuyển sang Rust (thư mục `rust/`), chạy trong trình duyệt bằng WebAssembly. Giao diện React giữ nguyên; tên hàm trong `src/lib/*.js` không đổi. Bác sĩ không thấy gì khác.
+- Thư viện Rust được phép: wasm-bindgen (ghim đúng bản), serde, serde-wasm-bindgen, unicode-normalization. Công cụ: wasm-bindgen-cli cùng bản. Thêm thư viện Rust khác phải hỏi bác sĩ, như thư viện npm.
+- Không thêm thư viện npm; `package.json` chỉ thêm lệnh đóng gói Rust (`rust`, `predev`, `prebuild`, `pretest`).
+- Tệp `.wasm` nằm trong danh sách lưu sẵn của service worker (`vite.config.js`), để app mở được khi mất mạng.
+- GitHub: nhánh `rust-*` chỉ được kiểm thử, không đăng lên app; chỉ `main` đăng.
+- Không đổi: link app, cơ sở dữ liệu trong máy (tên, bảng, số bản), định dạng file sao lưu, mọi luật đã chốt ở trên.
+- Giữ ở JavaScript tới giai đoạn 2: ghi cơ sở dữ liệu (`actions.js`), xuất/nhập file (`backup.js`), cài đặt (`cai-dat.js`), cử chỉ vuốt/chạm (`vuot.js`, `cham-hai-lan.js`).
+- Không có bản thử ở link khác trên `qh168.github.io`: mọi link ở đó dùng chung dữ liệu trong máy với app thật. Chỉ thử trên máy tính bằng dữ liệu mẫu.

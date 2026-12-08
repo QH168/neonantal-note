@@ -1,0 +1,21 @@
+[package]
+name = "loi-tinh"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Phần tính toán của app Ghi chú Sơ sinh, viết bằng Rust, chạy trong trình duyệt qua WebAssembly (giai đoạn 1, bác sĩ duyệt 08/12/2026)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Bốn thư viện bác sĩ đã duyệt 08/12/2026. Không thêm thư viện khác khi chưa được duyệt.
+[dependencies]
+wasm-bindgen = "=0.2.130"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+unicode-normalization = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
