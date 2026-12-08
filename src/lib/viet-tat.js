@@ -6,19 +6,22 @@
 // - Phím kích hoạt thay chữ: dấu cách, hoặc xuống dòng ('\n'). Giao diện gọi moRong sau khi ký tự đó
 //   đã nằm trong text (caret đứng ngay sau nó).
 // - '/key' chỉ tính khi đứng đầu chuỗi hoặc sau khoảng trắng/xuống dòng; key không chứa '/' hay khoảng trắng.
+//
+// Từ 08/12/2026 (giai đoạn 1): phần dò '/key', thay chữ, hoàn tác và gợi ý do Rust làm (rust/src/viet_tat.rs).
+// Tệp này giữ tên hàm, đổi dữ liệu sang dạng Rust cần và lấy lại đúng đồ vật gốc (ví dụ nội dung của từng gợi ý).
+import rs from './rust.js';
 
 /** '/KMDM ' → 'kmdm' (bỏ '/' đầu, mọi khoảng trắng, chữ thường). */
 export function chuanKey(s) {
-  return String(s ?? '').replace(/^\s*\//, '').replace(/\s+/g, '').toLowerCase();
+  return rs.chuan_key(String(s ?? ''));
 }
 
 /** Danh sách [{key,text}] → object { key: text } (key đã chuẩn hoá). */
 export function taoMap(list) {
+  const ds = [...(list || [])];
+  const cap = rs.tao_map(ds.map((m) => String(m?.key ?? '')), ds.map((m) => (typeof m?.text === 'string' ? m.text : null)));
   const map = {};
-  for (const m of list || []) {
-    const k = chuanKey(m?.key);
-    if (k && typeof m.text === 'string' && m.text) map[k] = m.text;
-  }
+  for (let i = 0; i < cap.length; i += 2) map[cap[i]] = cap[i + 1];
   return map;
 }
 
@@ -50,34 +53,21 @@ export function mapDayDu(map, now = new Date()) {
   return out;
 }
 
-const LA_TRANG = /\s/;
-
-/** Tìm token '/key' kết thúc đúng tại vị trí `den` (không gồm); trả { batDau, key, goc } hoặc null. */
-function tokenTruoc(text, den) {
-  let i = den;
-  while (i > 0 && !LA_TRANG.test(text[i - 1])) i--;
-  const tok = text.slice(i, den);
-  if (!/^\/[^\s/]+$/.test(tok)) return null;
-  return { batDau: i, key: tok.slice(1), goc: tok };
+/** Map thành hai mảng key / nội dung cho phần Rust (chỉ key riêng của object, như hasOwnProperty). */
+function haiMang(map) {
+  const k = Object.keys(map);
+  return [k, k.map((x) => String(map[x]))];
 }
 
 /**
  * Vừa gõ dấu cách/xuống dòng ngay trước `caret` và trước đó là '/key' có trong map → thay.
  * Trả { text, caret, key, goc, noiDung, batDau, phim } hoặc null (không khớp: giữ nguyên).
- * `goc` là đoạn người dùng đã gõ (giữ hoa/thường), `phim` là ký tự kích hoạt (' ' hoặc '\n').
+ * `goc` là đoạn người dùng đã gõ (giữ hoa/thường), `phim` là ký tự kích hoạt (' ' hoặc '
+').
  */
 export function moRong(text, caret, map, now = new Date()) {
-  if (typeof text !== 'string' || caret < 2 || caret > text.length) return null;
-  map = mapDayDu(map, now);
-  const phim = text[caret - 1];
-  if (phim !== ' ' && phim !== '\n') return null;
-  const tk = tokenTruoc(text, caret - 1);
-  if (!tk) return null;
-  const key = tk.key.toLowerCase();
-  if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
-  const noiDung = map[key];
-  const moi = text.slice(0, tk.batDau) + noiDung + phim + text.slice(caret);
-  return { text: moi, caret: tk.batDau + noiDung.length + 1, key, goc: tk.goc, noiDung, batDau: tk.batDau, phim };
+  if (typeof text !== 'string') return null;
+  return rs.mo_rong(text, Number(caret), ...haiMang(mapDayDu(map, now)));
 }
 
 /**
@@ -88,9 +78,7 @@ export function moRong(text, caret, map, now = new Date()) {
  */
 export function moRongKhiGui(text, map, now = new Date()) {
   if (typeof text !== 'string' || !map) return text;
-  const cat = text.replace(/\s+$/, '');
-  const r = moRong(cat + ' ', cat.length + 1, map, now);
-  return r ? r.text.slice(0, -1) : text;
+  return rs.mo_rong_khi_gui(text, ...haiMang(mapDayDu(map, now))) ?? text;
 }
 
 /**
@@ -100,9 +88,7 @@ export function moRongKhiGui(text, map, now = new Date()) {
 export function hoanTac(text, ketQua) {
   if (!ketQua || typeof text !== 'string') return null;
   const { batDau, noiDung, goc, phim } = ketQua;
-  const het = batDau + noiDung.length;
-  if (text.slice(batDau, het + 1) !== noiDung + phim) return null;
-  return { text: text.slice(0, batDau) + goc + phim + text.slice(het + 1), caret: batDau + goc.length + 1 };
+  return rs.hoan_tac(text, Number(batDau), String(noiDung), String(goc), String(phim));
 }
 
 /**
@@ -111,23 +97,15 @@ export function hoanTac(text, ketQua) {
  * Không đang gõ → [].
  */
 export function goiY(text, caret, list, toiDa = 4, now = new Date()) {
-  if (typeof text !== 'string' || caret < 2 || caret > text.length) return [];
-  const tk = tokenTruoc(text, caret);
-  if (!tk) return [];
-  const q = tk.key.toLowerCase();
-  const out = [];
-  for (const m of [...(list || []).filter((x) => !laCoSan(x?.key)), ...mucCoSan(now)]) {
-    const k = chuanKey(m?.key);
-    if (k && m.text && k.startsWith(q)) out.push({ key: k, text: m.text, batDau: tk.batDau });
-  }
-  out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  return out.slice(0, toiDa);
+  if (typeof text !== 'string') return [];
+  const ds = [...(list || []).filter((x) => !laCoSan(x?.key)), ...mucCoSan(now)];
+  const kq = rs.goi_y(text, Number(caret), ds.map((m) => String(m?.key ?? '')), Uint8Array.from(ds, (m) => (m?.text ? 1 : 0)), Number(toiDa));
+  return kq.map((g) => ({ key: g.key, text: ds[g.i].text, batDau: g.batDau }));
 }
 
 /** Chạm gợi ý: thay đoạn từ batDau đến caret bằng nội dung + dấu cách. Trả { text, caret }. */
 export function chenGoiY(text, caret, viTriBatDau, noiDung) {
-  const moi = text.slice(0, viTriBatDau) + noiDung + ' ' + text.slice(caret);
-  return { text: moi, caret: viTriBatDau + noiDung.length + 1 };
+  return rs.chen_goi_y(text, Number(caret), Number(viTriBatDau), String(noiDung));
 }
 
 /** Bộ mẫu 13 mục (bác sĩ duyệt 28/10/2026). Key chữ thường, không có '/'. */
