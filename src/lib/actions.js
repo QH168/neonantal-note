@@ -7,7 +7,7 @@ import { KHOA_MOC_NGAY_LAM_VIEC, chuanHoaMoc } from './cai-dat.js';
 import { lapKeHoachDoiViec, keHoachHoanTacDoi, chonChepMotBe } from './hai-ngay.js';
 import { alive, nhomTheo } from './chung.js';
 import { coGio, khoangHopLe, chuanBacSi, maKhacHopLe, phanBoGio, buocKhoang, buocHopLe, denDungBuoc } from './gio.js';
-import { db, addRow, updateRow, softDelete, getDeviceId, getMeta, setMeta } from '../db.js';
+import { db, addRow, updateRow, softDelete, getDeviceId, getMeta, setMeta, uuid } from '../db.js';
 
 /**
  * Ghi nhiều dòng trong MỘT giao dịch: nhanh hơn ghi từng dòng riêng, màn hình chỉ vẽ lại một lần, và hoặc ghi hết hoặc không ghi gì.
@@ -379,6 +379,75 @@ export async function khoiPhucAbbrev(id) {
   if (muc && muc.id !== id) return { trung: true, muc };
   await updateRow('abbrevs', id, phanKhoiPhuc());
   return { ok: true };
+}
+
+// ---------- Tab Rule: quy định, quy trình (bác sĩ duyệt 11/12/2026) ----------
+export const addQuyDinh = ({ ten, loai, tu }) => addRow('quy_dinh', {
+  ten, loai, chuDe: '', nguon: '', nhac: true, den: null, ban: [{ id: uuid(), tu, nd: '', tep: [] }], tenTep: {}
+});
+export const suaQuyDinh = (id, v) => updateRow('quy_dinh', id, v);
+export const removeQuyDinh = (id) => softDelete('quy_dinh', id);
+
+// Đọc lại rồi ghi trong một giao dịch, để hai lần sửa gần nhau (gõ chữ và thêm tệp) không đè mất nhau. lam(q) trả phần thay đổi.
+const doiQuyDinh = (id, lam, them = []) => ghiMotLuot([db.quy_dinh, ...them], async () => {
+  const q = await db.quy_dinh.get(id);
+  if (!q) return;
+  const v = await lam(q);
+  if (v) await updateRow('quy_dinh', id, v);
+});
+const doiBan = (q, banId, lam) => ({ ban: q.ban.map((b) => (b.id === banId ? { ...b, ...lam(b) } : b)) });
+
+export const suaBanQuyDinh = (id, banId, v) => doiQuyDinh(id, (q) => doiBan(q, banId, () => v));
+// Bản mới: chép nội dung và tệp của bản đang xem; bản cũ giữ nguyên. Trả mã bản mới.
+export async function themBanQuyDinh(id, tuBan, tu) {
+  let moi = null;
+  await doiQuyDinh(id, (q) => {
+    const goc = q.ban.find((b) => b.id === tuBan);
+    if (!goc) return null;
+    moi = uuid();
+    return { ban: [...q.ban, { ...goc, id: moi, tu, tep: [...(goc.tep || [])] }] };
+  });
+  return moi;
+}
+export const boBanQuyDinh = (id, banId) => doiQuyDinh(id, (q) => (q.ban.length > 1 ? { ban: q.ban.filter((b) => b.id !== banId) } : null));
+
+// Tệp đính kèm: nội dung (du: ArrayBuffer, không dùng Blob vì Safari đời cũ hay làm hỏng Blob trong IndexedDB) ở bảng tep_dinh_kem.
+export const themTepQuyDinh = (id, banId, tep) => doiQuyDinh(id, async (q) => {
+  const tenTep = { ...q.tenTep }, ma = [];
+  for (const t of tep) {
+    const r = await addRow('tep_dinh_kem', t);
+    tenTep[r.id] = t.ten;
+    ma.push(r.id);
+  }
+  return { ...doiBan(q, banId, (b) => ({ tep: [...(b.tep || []), ...ma] })), tenTep };
+}, [db.tep_dinh_kem]);
+export const goTepQuyDinh = (id, banId, tepId) => doiQuyDinh(id, (q) => doiBan(q, banId, (b) => ({ tep: (b.tep || []).filter((t) => t !== tepId) })));
+export const traTepQuyDinh = (id, banId, tepId, viTri) => doiQuyDinh(id, (q) => doiBan(q, banId, (b) => {
+  const tep = (b.tep || []).filter((t) => t !== tepId);
+  tep.splice(viTri, 0, tepId);
+  return { tep };
+}));
+
+// Nhập gói tệp: chỉ thêm tệp máy chưa có. Trả số tệp đã thêm.
+export async function luuTepTuGoi(tep) {
+  let n = 0;
+  await ghiMotLuot([db.tep_dinh_kem], async () => {
+    for (const t of tep) {
+      if (await db.tep_dinh_kem.get(t.id)) continue;
+      await addRow('tep_dinh_kem', t);
+      n += 1;
+    }
+  });
+  return n;
+}
+// Dọn tệp không quy định nào còn dùng và đã cũ hơn 30 ngày, để máy không đầy dần.
+const GIU_TEP_MS = 30 * 24 * 3600 * 1000;
+export async function donTepThua(now = Date.now()) {
+  await ghiMotLuot([db.quy_dinh, db.tep_dinh_kem], async () => {
+    const dung = new Set((await db.quy_dinh.filter(alive).toArray()).flatMap((q) => (q.ban || []).flatMap((b) => b.tep || [])));
+    const cu = await db.tep_dinh_kem.where('updatedAt').below(now - GIU_TEP_MS).primaryKeys();
+    await db.tep_dinh_kem.bulkDelete(cu.filter((id) => !dung.has(id)));
+  });
 }
 
 // ---------- Giờ nhập máy (tab Giờ, đợt 1, bác sĩ duyệt 25/11/2026) ----------

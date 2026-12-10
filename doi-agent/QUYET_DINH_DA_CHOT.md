@@ -162,3 +162,9 @@ Phiếu: `doi-agent/phieu-viec/2026-12-08-rust-giai-doan-1.json`. Bác sĩ duy�
 - Không đổi: link app, cơ sở dữ liệu trong máy (tên, bảng, số bản), định dạng file sao lưu, mọi luật đã chốt ở trên.
 - Giữ ở JavaScript tới giai đoạn 2: ghi cơ sở dữ liệu (`actions.js`), xuất/nhập file (`backup.js`), cài đặt (`cai-dat.js`), cử chỉ vuốt/chạm (`vuot.js`, `cham-hai-lan.js`).
 - Không có bản thử ở link khác trên `qh168.github.io`: mọi link ở đó dùng chung dữ liệu trong máy với app thật. Chỉ thử trên máy tính bằng dữ liệu mẫu.
+
+## Tab Khoa: quy định, quy trình (10/12/2026, đang làm trên nhánh rust-quy-dinh-khoa)
+- Bác sĩ duyệt 10/12/2026: thêm 4 thư viện để mở tệp đính kèm trong app: npm `pdfjs-dist` (PDF); Rust `calamine` (Excel), `zip` và `quick-xml` (Word). Không thêm thư viện khác khi chưa hỏi.
+- Bác sĩ chọn 10/12/2026: ảnh và tệp đính kèm sao lưu TÁCH RIÊNG với file sao lưu hằng ngày.
+- Bác sĩ yêu cầu 10/12/2026: phần mới viết bằng Rust.
+- Bác sĩ 11/12/2026: tab đặt tên **Rule**, là tab thứ tư (thanh tab gọn lại cho vừa); duyệt giao diện theo bản mẫu lần 2. Chữ "tab Khoa" ở trên là tên cũ.

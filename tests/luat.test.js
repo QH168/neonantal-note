@@ -58,11 +58,13 @@ test('luật 2d: db.version(3) thêm gio_may (bác sĩ duyệt 25/11/2026), khô
   const v3 = /db\.version\(3\)\.stores\(\{([\s\S]*?)\}\);/.exec(db);
   assert.ok(v3, 'không tìm thấy khối db.version(3)');
   assert.equal(v3[1].replace(/\/\/.*$/gm, '').replace(/\s+/g, ''), "gio_may:'id,date,updatedAt'");
-  assert.deepEqual((db.match(/^db\.version\((\d+)\)/gm) || []).map((s) => s.replace(/\D/g, '')), ['1', '2', '3'], 'đúng ba khối version, theo thứ tự');
+  assert.deepEqual((db.match(/^db\.version\((\d+)\)/gm) || []).map((s) => s.replace(/\D/g, '')), ['1', '2', '3', '4'], 'đúng bốn khối version, theo thứ tự');
   assert.doesNotMatch(db.replace(/\/\/.*$/gm, ''), /\.upgrade\(/, 'không chuyển đổi dữ liệu cũ');
   assert.match(db, /Bác sĩ duyệt 25\/11\/2026 \(tab Giờ đợt 1\)/);
   const bang = /export const DATA_TABLES = \[([^\]]*)\]/.exec(db)[1].split(',').map((s) => s.trim().replace(/'/g, ''));
-  assert.deepEqual(bang, ['tasks', 'rooms', 'exam_patients', 'patient_todos', 'abbrevs', 'gio_may']);
+  assert.deepEqual(bang, ['tasks', 'rooms', 'exam_patients', 'patient_todos', 'abbrevs', 'gio_may', 'quy_dinh']); // quy_dinh: tab Rule, bác sĩ duyệt 11/12/2026
+  const v4 = /db\.version\(4\)\.stores\(\{([\s\S]*?)\}\);/.exec(db);
+  assert.equal(v4[1].replace(/\/\/.*$/gm, '').replace(/\s+/g, ''), "quy_dinh:'id,updatedAt',tep_dinh_kem:'id,updatedAt'");
 });
 
 test('luật 2e: ba hàm chép bé sang ngày mới (copyPatientsFrom, chepMotBe, chepPhongSangHomNay) không mang gioNhap/gioKham', () => {
@@ -105,7 +107,7 @@ test('luật 4: màn hình không ghi thẳng vào cơ sở dữ liệu (phải 
 
 test('luật 5: không thêm thư viện mới khi chưa được duyệt', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.deepEqual(Object.keys(pkg.dependencies || {}).sort(), ['dexie', 'dexie-react-hooks', 'react', 'react-dom']);
+  assert.deepEqual(Object.keys(pkg.dependencies || {}).sort(), ['dexie', 'dexie-react-hooks', 'pdfjs-dist', 'react', 'react-dom']); // pdfjs-dist: bác sĩ duyệt 10/12/2026
   assert.deepEqual(Object.keys(pkg.devDependencies || {}).sort(), ['@vitejs/plugin-react', 'vite', 'vite-plugin-pwa']);
 });
 

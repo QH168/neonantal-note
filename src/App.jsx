@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAppData, useMocNgayLamViec, useNgayLamViec, useViecNgay, useWide, useGiaoDien, useLanMoApp, useGioMay, useBaoTam, useGioMayNgay } from './hooks.js';
-import { ensureSeed, clearDone, khoiPhucNhieu, dongGio } from './lib/actions.js';
+import { useAppData, useMocNgayLamViec, useNgayLamViec, useViecNgay, useWide, useGiaoDien, useLanMoApp, useGioMay, useBaoTam, useGioMayNgay, useQuyDinh, useTinhTrangTep } from './hooks.js';
+import { ensureSeed, clearDone, khoiPhucNhieu, dongGio, donTepThua } from './lib/actions.js';
 import { beTheoPhong, coGio } from './lib/gio.js';
 import { buildSummary } from './lib/clinical.js';
 import { ZONES } from './db.js';
@@ -12,6 +12,8 @@ import MenuThem from './components/MenuThem.jsx';
 import KhamNgayTruoc from './components/KhamNgayTruoc.jsx';
 import KhamHaiNgay from './components/KhamHaiNgay.jsx';
 import TabGio, { gioQMacDinh } from './components/Gio.jsx';
+import TabRule, { RuleBen, NhacRule, ruleQMacDinh, soDangApDung } from './components/Rule.jsx';
+import { nhacHomNay } from './lib/quy-dinh.js';
 import { GioKhamProvider } from './components/GioKham.jsx';
 import { LichKham } from './components/Lich.jsx';
 import ThuVien from './components/ThuVien.jsx';
@@ -43,15 +45,17 @@ function AppNgoai() {
 }
 
 /** Tiêu đề và dòng ngày ở đầu trang (hàm thuần). `hai` = đang xem 2 ngày ở tab hiện tại. Tab Giờ luôn là ngày làm việc hôm nay. */
-function chuDauTrang({ isTask, isGio, isToday, xemTruoc, hai, viewDate, ngayTruoc, homNay, homQua }) {
-  const heading = isGio
+function chuDauTrang({ isTask, isGio, isRule, isToday, xemTruoc, hai, viewDate, ngayTruoc, homNay, homQua }) {
+  const heading = isRule
+    ? 'Quy định khoa'
+    : isGio
     ? 'Giờ nhập máy'
     : isTask
       ? (isToday ? 'Việc hôm nay' : 'Việc ngày ' + fmtDM(viewDate))
       : (xemTruoc ? 'Khám ngày ' + fmtDM(ngayTruoc) : 'Khám bệnh hôm nay');
   const dateText = hai
     ? `Hôm qua ${fmtDM(homQua)} và hôm nay ${fmtDM(homNay)}`
-    : fmtLong(parseIso(isGio ? homNay : isTask ? viewDate : (ngayTruoc || homNay)));
+    : fmtLong(parseIso(isGio || isRule ? homNay : isTask ? viewDate : (ngayTruoc || homNay)));
   // iPhone ghi "Thứ Hai, 09/11", không năm (dòng 2 ngày giữ nguyên)
   return { heading, dateText, dateTextPh: hai ? dateText : dateText.replace(/\/\d{4}$/, '') };
 }
@@ -60,7 +64,7 @@ function chuDauTrang({ isTask, isGio, isToday, xemTruoc, hai, viewDate, ngayTruo
  * Bảng "…" ở đầu trang iPhone (mức 2): nhóm "Danh sách khám" chỉ có ở tab Khám chế độ Hôm nay (`dsKham`), nhóm "Ứng dụng" luôn có.
  * Trả { nhom, nhan } cho MenuThem; `nhan` là chữ đọc cho nút "…".
  */
-function taoMenuThem({ dsKham, layDs, onLayDanhSach, roomEdit, onDoiQuanLyPhong, onMoThuVien, onMoSaoLuu, backupDue }) {
+function taoMenuThem({ dsKham, layDs, onLayDanhSach, roomEdit, onDoiQuanLyPhong, onMoThuVien, onMoSaoLuu, backupDue, tepChua }) {
   const nhom = [
     ...(dsKham ? [{ ten: 'Danh sách khám', muc: [
       { khoa: 'lay', bieuTuong: <ChepIcon />, ten: layDs.label, phu: layDs.hintNgan, tat: layDs.none, chon: onLayDanhSach },
@@ -69,10 +73,10 @@ function taoMenuThem({ dsKham, layDs, onLayDanhSach, roomEdit, onDoiQuanLyPhong,
     { ten: 'Ứng dụng', muc: [
       { khoa: 'vt', bieuTuong: <span className="mt-ic-chu">/a</span>, ten: 'Thư viện viết tắt', chon: onMoThuVien },
       { khoa: 'sl', bieuTuong: <CloudIcon />, ten: 'Sao lưu và cài đặt',
-        phu: backupDue ? <><span className="mt-cham" aria-hidden="true" />Nên sao lưu hôm nay</> : null, chon: onMoSaoLuu }
+        phu: backupDue ? <><span className="mt-cham" aria-hidden="true" />Nên sao lưu hôm nay</> : tepChua ? <><span className="mt-cham" aria-hidden="true" />Còn {tepChua} tệp chưa sao lưu</> : null, chon: onMoSaoLuu }
     ] }
   ];
-  const nhan = 'Thêm: ' + nhom.flatMap((g) => g.muc.map((m) => m.ten.toLowerCase())).join(', ') + (backupDue ? ' (nên sao lưu hôm nay)' : '');
+  const nhan = 'Thêm: ' + nhom.flatMap((g) => g.muc.map((m) => m.ten.toLowerCase())).join(', ') + (backupDue ? ' (nên sao lưu hôm nay)' : tepChua ? ` (còn ${tepChua} tệp chưa sao lưu)` : '');
   return { nhom, nhan };
 }
 
@@ -105,16 +109,20 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   // tab Giờ: lựa chọn chọn-giờ-nhanh giữ ở đây để đổi tab không mất; qua ngày làm việc mới thì đặt lại hết
   const [gioQ, setGioQ] = useState(gioQMacDinh);
   const datGioQ = useCallback((p) => setGioQ((c) => ({ ...c, ...p })), []);
+  // tab Rule: lọc, tìm, ngày đang tra, mục đang mở; qua ngày mới thì thôi tra ngày cũ
+  const [ruleQ, setRuleQ] = useState(ruleQMacDinh);
+  const datRuleQ = useCallback((p) => setRuleQ((c) => ({ ...c, ...p })), []);
   // bảng dùng chung
   const [backupOpen, setBackupOpen] = useState(false);
   const [vtOpen, setVtOpen] = useState(false);
   // iPhone: câu báo "Đã chép n bệnh nhân." sau khi bấm "Lấy danh sách hôm qua" trong bảng "…" (3 giây)
   const [baoChep, hienBaoChep] = useBaoTam(3000);
 
-  useEffect(() => { ensureSeed(); }, []);
+  useEffect(() => { ensureSeed().then(() => donTepThua()).catch(() => {}); }, []);
 
   // Qua ngày làm việc mới (qua mốc, hoặc mở lại app): đưa mục Việc và Khám về hôm nay
   useEffect(() => { setViewDate(homNay); setCalMonth(monthOf(homNay)); setNgayTruoc(null); }, [homNay]);
+  useEffect(() => { datRuleQ({ xem: null }); }, [homNay, datRuleQ]);
   // tab Giờ: qua ngày làm việc mới thì đặt lại hết (lần vẽ đầu giữ nguyên Từ = giờ máy)
   const ngayGioTruoc = useRef(homNay);
   useEffect(() => {
@@ -133,6 +141,10 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   }, [roomsHomNay, patients, gioRows]);
   const moGioKham = useMemo(() => ({ dong: gioDl.dong, khoang: gioDl.khoang }), [gioDl]); // cho ô giờ ở tab Khám kiểm trùng (cùng dữ liệu với tab Giờ)
   const daCoGio = useMemo(() => gioDl.dong.reduce((n, d) => n + (coGio(d.gio) ? 1 : 0), 0), [gioDl]);
+  const quyDinh = useQuyDinh();
+  const tinhTrangTep = useTinhTrangTep(quyDinh);
+  const ruleDang = useMemo(() => soDangApDung(quyDinh, homNay), [quyDinh, homNay]);
+  const ruleNhac = useMemo(() => nhacHomNay(quyDinh, homNay), [quyDinh, homNay]);
   const dayTasks = useMemo(() => tasks.filter((t) => t.date === viewDate), [tasks, viewDate]);
   const overdue = useMemo(() => tasks.reduce((n, t) => n + (t.date < homNay && !t.done ? 1 : 0), 0), [tasks, homNay]);
   const examLeft = useMemo(
@@ -142,6 +154,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   const isTask = tab === 'task';
   const isExam = tab === 'exam';
   const isGio = tab === 'gio';
+  const isRule = tab === 'rule';
   const [done, total] = useMemo(() => {
     if (isGio) return [daCoGio, gioDl.dong.length];
     const ds = isTask ? dayTasks : patients;
@@ -153,16 +166,19 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   const tenPhong = (p) => roomsHomNay.find((r) => r.id === p.roomId)?.name || '';
   const backupDue = !lastExport || Date.now() - lastExport.at > MOT_NGAY_MS;
 
+  const tepChua = tinhTrangTep.chua;
+  const canhBao = backupDue || tepChua > 0;
+
   // ----- Đang xem gì -----
   const xemTruoc = isExam && !!ngayTruoc;   // tab Khám đang xem ngày trước
   // 2 ngày: nút gạt ẩn khi đang xem một ngày khác (lịch Việc, ngày trước của Khám); tab Giờ không có
-  const coGat = isGio ? false : isTask ? isToday : !xemTruoc;
+  const coGat = isGio || isRule ? false : isTask ? isToday : !xemTruoc;
   const dang2Viec = isTask && isToday && haiNgay;
   const dang2Kham = isExam && !xemTruoc && haiNgay;
   const dsKham = isExam && !xemTruoc && !dang2Kham;   // Khám ở chế độ Hôm nay: có "Lấy danh sách", "Quản lý phòng"
-  const { heading, dateText, dateTextPh } = chuDauTrang({ isTask, isGio, isToday, xemTruoc, hai: dang2Viec || dang2Kham, viewDate, ngayTruoc, homNay, homQua });
+  const { heading, dateText, dateTextPh } = chuDauTrang({ isTask, isGio, isRule, isToday, xemTruoc, hai: dang2Viec || dang2Kham, viewDate, ngayTruoc, homNay, homQua });
   const nhanTienDo = isGio ? 'Đã có giờ' : isTask ? 'Đã xong' : 'Đã khám';
-  const tienDo = xemTruoc ? '' : `${nhanTienDo} ${done}/${total}`;
+  const tienDo = isRule ? `Đang áp dụng ${ruleDang}` : xemTruoc ? '' : `${nhanTienDo} ${done}/${total}`;
   // đang TRƯỚC mốc (vd. 02:30 ngày 05/11, mốc 07:00): "hôm nay" của app là ngày làm việc 04/11, ghi rõ để khỏi nhầm
   const truocMoc = homNay !== ngayLich;
 
@@ -185,6 +201,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   const doiPhamVi = (v) => { setSelPid(null); setSumOpen(false); setHaiNgay(v); };
   // Từ tab Giờ: "Xem ở tab Khám" = sang tab Khám chế độ Hôm nay (tắt 2 ngày và ngày trước) và mở chi tiết bé đó
   const xemOKham = (id) => { setTab('exam'); setHaiNgay(false); setNgayTruoc(null); setSumOpen(false); setSelPid(id); };
+  const moRule = (x, b) => { setTab('rule'); datRuleQ({ sel: { id: x.id, ban: b.id }, xem: null }); };
   const summary = () => buildSummary({ rooms: roomsHomNay, patients, todosByPid });
   // Xoá việc đã xong: một lần Hoàn tác trả lại tất cả việc vừa xoá
   const xoaDaXong = async () => {
@@ -201,14 +218,16 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
       <button type="button" aria-pressed={isTask} onClick={() => setTab('task')}>Việc</button>
       <button type="button" aria-pressed={isExam} onClick={() => setTab('exam')}>Khám</button>
       <button type="button" aria-pressed={isGio} onClick={() => setTab('gio')}>Giờ</button>
+      <button type="button" aria-pressed={isRule} onClick={() => setTab('rule')}>Rule</button>
     </div>
   );
-  const daiMoc = truocMoc && (coGat || isGio) && (
+  const daiMoc = truocMoc && (coGat || isGio || isRule) && (
     <div role="status" className="dai-moc">Ngày làm việc {fmtDM(homNay)} (đang là {gio}, {fmtDM(ngayLich)})</div>
   );
   const examHint = isTask && isToday && examLeft > 0 && (
     <button type="button" className="exam-hint" onClick={() => setTab('exam')}>Khám: còn {examLeft} việc</button>
   );
+  const nhacRule = isTask && isToday && ruleNhac.length > 0 && <NhacRule muc={ruleNhac} onMo={moRule} />;
   const clearDoneBtn = isTask && done > 0 && (
     <button type="button" className="btn ghost self-start" onClick={xoaDaXong}>Xoá việc đã xong</button>
   );
@@ -216,7 +235,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
     <>
       {backupOpen && (
         <Sheet label="Sao lưu và cài đặt" onClose={() => setBackupOpen(false)} wide={wide}>
-          <BackupPanel onClose={() => setBackupOpen(false)} cheDo={cheDo} onDoiCheDo={setCheDo} />
+          <BackupPanel onClose={() => setBackupOpen(false)} cheDo={cheDo} onDoiCheDo={setCheDo} tep={tinhTrangTep} />
         </Sheet>
       )}
       {lichKham && isExam && (
@@ -235,8 +254,8 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
       <button type="button" className="round-btn vt-btn" onClick={() => setVtOpen(true)} aria-label="Thư viện viết tắt">/a</button>
     );
     const backupBtn = (
-      <button type="button" className="round-btn rel" onClick={() => setBackupOpen(true)} aria-label={'Sao lưu và cài đặt' + (backupDue ? ' (nên sao lưu hôm nay)' : '')}>
-        <CloudIcon />{backupDue && <span className="dot-alert" />}
+      <button type="button" className="round-btn rel" onClick={() => setBackupOpen(true)} aria-label={'Sao lưu và cài đặt' + (backupDue ? ' (nên sao lưu hôm nay)' : tepChua ? ` (còn ${tepChua} tệp chưa sao lưu)` : '')}>
+        <CloudIcon />{canhBao && <span className="dot-alert" />}
       </button>
     );
     return (
@@ -253,7 +272,8 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
             <h1 className="h1">{heading}</h1>
           </div>
           {daiMoc}
-          {!xemTruoc && (
+          {isRule && <div className="muted small">Đang áp dụng {ruleDang}</div>}
+          {!xemTruoc && !isRule && (
             <div className="stack8">
               <div className="row-between muted small"><span>{isGio ? 'Đã có giờ' : isTask ? 'Đã hoàn thành' : 'Đã khám'}</span><span>{done}/{total}</span></div>
               <div className="bar"><div style={{ width: pct + '%' }} /></div>
@@ -261,6 +281,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
           )}
           {gat}
 
+          {isRule && <RuleBen ds={quyDinh} q={ruleQ} datQ={datRuleQ} />}
           {isExam && (
             <button type="button" className={'btn cal-toggle' + (xemTruoc ? ' on' : '')} onClick={() => setLichKham(true)}>
               <CalIcon /><span className="grow left-text">Lịch khám</span>
@@ -289,9 +310,12 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
         {isTask ? (
           <main className="pc-main">
             <TaskForm variant="pc" date={viewDate} zone={newZone} setZone={setNewZone} tags={newTags} setTags={setNewTags} />
+            {nhacRule}
             {dang2Viec && <ConTuHomQua muc={conHomQua} homNay={homNay} />}
             <TaskGroups dayTasks={dayTasks} active={active} collapsed={collapsed} onToggle={toggleIn(setCollapsed)} />
           </main>
+        ) : isRule ? (
+          <TabRule wide ds={quyDinh} nay={homNay} q={ruleQ} datQ={datRuleQ} />
         ) : isGio ? (
           <TabGio wide homNay={homNay} mocPhut={mocPhut} gioMay={gio} dong={gioDl.dong} khoang={gioDl.khoang} nhom={gioDl.nhom}
             tenPhong={gioDl.tenPhong} q={gioQ} datQ={datGioQ} onXemKham={xemOKham} />
@@ -324,7 +348,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
   // ===================== iPhone =====================
   // Mức 2: đầu trang gọn, việc ít dùng nằm trong bảng "…"
   const menu = taoMenuThem({
-    dsKham, layDs: thongTinLayDanhSach(prev, homNay), onLayDanhSach: layDanhSach, roomEdit, backupDue,
+    dsKham, layDs: thongTinLayDanhSach(prev, homNay), onLayDanhSach: layDanhSach, roomEdit, backupDue, tepChua,
     onDoiQuanLyPhong: () => setRoomEdit(!roomEdit), onMoThuVien: () => setVtOpen(true), onMoSaoLuu: () => setBackupOpen(true)
   });
   return (
@@ -347,13 +371,18 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
             <button type="button" className={'round-btn rel' + (xemTruoc ? ' on' : '')} onClick={() => setLichKham(true)} aria-label="Lịch khám">
               <CalIcon />
             </button>
+          ) : isRule ? (
+            <button type="button" className={'round-btn rel' + (ruleQ.xem ? ' on' : '')} onClick={() => datRuleQ({ lich: true })} aria-label="Tra theo ngày">
+              <CalIcon />
+            </button>
           ) : null}
-          <MenuThem key={tab + (dsKham ? 'k' : '')} nhan={menu.nhan} canhBao={backupDue} nhom={menu.nhom} />
+          <MenuThem key={tab + (dsKham ? 'k' : '')} nhan={menu.nhan} canhBao={canhBao} nhom={menu.nhom} />
         </div>
         {daiMoc}
         <div className="ph-r2">
           <div className="ph-seg">{tabs}</div>
           {coGat && <button type="button" className="ph-2ngay" aria-pressed={haiNgay} onClick={() => doiPhamVi(!haiNgay)}>2 ngày</button>}
+          {isRule && <button type="button" className="ph-2ngay" aria-pressed={ruleQ.tim !== null} onClick={() => datRuleQ({ tim: ruleQ.tim === null ? '' : null })}>{ruleQ.tim === null ? 'Tìm' : 'Bỏ tìm'}</button>}
           {isTask && !isToday && <button type="button" className="ph-vehn" onClick={goToday}>Về hôm nay</button>}
         </div>
         {baoChep && <div role="status" className="ph-chep">{baoChep}</div>}
@@ -363,6 +392,7 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
         <>
           <ZoneNav chips dayTasks={dayTasks} active={active} onPick={pickZone} />
           <main className="ph-main">
+            {nhacRule}
             {dang2Viec && <ConTuHomQua chips muc={conHomQua} homNay={homNay} />}
             {examHint}
             {hienDongNhac(lanMo, dayTasks.length) && <div className="muted xsmall dong-nhac">{CHU_NHAC_CU_CHI}</div>}
@@ -371,6 +401,8 @@ function AppChinh({ mocPhut, homNay, homQua, ngayLich, cheDo, setCheDo }) {
           </main>
           <TaskForm variant="ph" date={viewDate} zone={newZone} setZone={setNewZone} tags={newTags} setTags={setNewTags} khuLoc={active} />
         </>
+      ) : isRule ? (
+        <TabRule ds={quyDinh} nay={homNay} q={ruleQ} datQ={datRuleQ} />
       ) : isGio ? (
         <TabGio homNay={homNay} mocPhut={mocPhut} gioMay={gio} dong={gioDl.dong} khoang={gioDl.khoang} nhom={gioDl.nhom}
           tenPhong={gioDl.tenPhong} q={gioQ} datQ={datGioQ} onXemKham={xemOKham} />

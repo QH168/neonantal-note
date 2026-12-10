@@ -29,9 +29,10 @@ if (banCo !== banCan) {
   process.exit(1);
 }
 
-chay('cargo', ['build', '--release', '--quiet', '--target', 'wasm32-unknown-unknown']);
-chay('wasm-bindgen', [
+chay('cargo', ['build', '--workspace', '--release', '--quiet', '--target', 'wasm32-unknown-unknown']);
+// loi_tinh: phần tính toán, nạp khi mở app. doc_tep: mở Word/Excel, chỉ nạp khi mở tệp.
+for (const goi of ['loi_tinh', 'doc_tep']) chay('wasm-bindgen', [
   '--target', 'web', '--no-typescript', '--remove-name-section', '--out-dir', 'pkg',
-  join('target', 'wasm32-unknown-unknown', 'release', 'loi_tinh.wasm')
+  join('target', 'wasm32-unknown-unknown', 'release', goi + '.wasm')
 ]);
 console.log('Đã đóng gói phần Rust vào rust/pkg/.');

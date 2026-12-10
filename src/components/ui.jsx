@@ -38,6 +38,9 @@ export const Chevron = ({ dir = 'right', size = 16, style }) => {
 export const XIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 18 18" strokeWidth="1.8" {...S}><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" /></svg>
 );
+export const KepIcon = ({ size = 13 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" strokeWidth="2" {...S}><path d="m21 11-9 9a5.5 5.5 0 0 1-8-8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8-8" /></svg>
+);
 export const TrashIcon = ({ size = 22 }) => (
   <svg width={size} height={size} viewBox="0 0 22 22" strokeWidth="1.8" {...S}><path d="M4 6h14M9 6V4h4v2M6 6l1 12h8l1-12M9.5 9.5v5.5M12.5 9.5v5.5" /></svg>
 );

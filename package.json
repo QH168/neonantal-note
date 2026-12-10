@@ -12,11 +12,12 @@
     "preview": "vite preview",
     "chup": "npm run build && node scripts/chup-giao-dien.mjs dist",
     "pretest": "node scripts/dung-rust.mjs",
-    "test": "node --test tests/merge.test.js tests/clinical.test.js tests/ca-chuan.test.js tests/luat.test.js tests/ban-do.test.js tests/thu-tu.test.js tests/viec.test.js tests/viet-tat.test.js tests/lich.test.js tests/tong-hop.test.js tests/ngay-lam-viec.test.js tests/hai-ngay.test.js tests/phong.test.js tests/chung.test.js tests/ban-phim.test.js tests/cham-hai-lan.test.js tests/gio.test.js"
+    "test": "node --test tests/merge.test.js tests/clinical.test.js tests/ca-chuan.test.js tests/luat.test.js tests/ban-do.test.js tests/thu-tu.test.js tests/viec.test.js tests/viet-tat.test.js tests/lich.test.js tests/tong-hop.test.js tests/ngay-lam-viec.test.js tests/hai-ngay.test.js tests/phong.test.js tests/chung.test.js tests/ban-phim.test.js tests/cham-hai-lan.test.js tests/gio.test.js tests/quy-dinh.test.js tests/mo-tep.test.js"
   },
   "dependencies": {
     "dexie": "^4.0.8",
     "dexie-react-hooks": "^1.1.7",
+    "pdfjs-dist": "6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

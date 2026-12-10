@@ -26,7 +26,14 @@ db.version(3).stores({
   gio_may: 'id, date, updatedAt'                               // date = ngày làm việc YYYY-MM-DD; loai: 'khoang' | 'le'
 });
 
-export const DATA_TABLES = ['tasks', 'rooms', 'exam_patients', 'patient_todos', 'abbrevs', 'gio_may'];
+// Bác sĩ duyệt 11/12/2026 (tab Rule): quy_dinh = quy định, quy trình của khoa (nằm trong sao lưu hằng ngày);
+// tep_dinh_kem = ảnh và tệp đính kèm, KHÔNG nằm trong sao lưu hằng ngày (sao lưu riêng, xem src/lib/sao-luu-tep.js). Chỉ khai báo bảng mới.
+db.version(4).stores({
+  quy_dinh: 'id, updatedAt',                                   // loai, ten, chuDe, nguon, nhac, den, ban: [{ id, tu, nd, tep: [mã tệp] }], tenTep
+  tep_dinh_kem: 'id, updatedAt'                                // ten, loai, du (nội dung tệp)
+});
+
+export const DATA_TABLES = ['tasks', 'rooms', 'exam_patients', 'patient_todos', 'abbrevs', 'gio_may', 'quy_dinh'];
 export const ZONES = ['NICU', 'CT', 'KAN', 'PS', 'PM', 'Ngoại Trú', 'DV', 'HP', 'HS'];
 // Khu cũ: chỉ hiện (chip + nhóm) khi còn việc chưa xoá mang khu này; không có trong ô chọn khu khi thêm việc.
 export const LEGACY_ZONES = ['BM', 'PS-PM'];

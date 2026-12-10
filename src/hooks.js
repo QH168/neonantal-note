@@ -10,6 +10,8 @@ import { tachHaiNgay } from './lib/hai-ngay.js';
 import { boDemCham, themCham } from './lib/viec.js';
 import { taoChamHaiLan } from './lib/cham-hai-lan.js';
 import { alive, viecTheoBe } from './lib/chung.js';
+import { tepDangDung } from './lib/quy-dinh.js';
+import { tepChuaSaoLuu, tepThieu } from './lib/tep-dinh-kem.js';
 
 /** Bé còn sống của các ngày trong [tu, den] (đã sapBe) và việc còn sống của các bé đó, đã chia theo bé. Đọc theo chỉ mục. */
 async function docBeVaViec(tu, den) {
@@ -413,3 +415,34 @@ export function useAbbrevs() {
   );
   return list || [];
 }
+
+/** CHỈ ĐỌC (tab Rule): mọi quy định còn sống, có ít nhất một bản. */
+export function useQuyDinh() {
+  return useLiveQuery(() => db.quy_dinh.filter((q) => alive(q) && Array.isArray(q.ban) && q.ban.length > 0).toArray(), []) || RONG;
+}
+
+/** CHỈ ĐỌC (tab Rule): số tệp đang dùng chưa sao lưu, và số tệp đang dùng mà máy này không có nội dung. */
+export function useTinhTrangTep(quyDinh) {
+  const trongMay = useLiveQuery(() => db.tep_dinh_kem.toCollection().primaryKeys(), []);
+  const daSaoLuu = useLiveQuery(async () => (await db.meta.get('tepDaSaoLuu'))?.value || RONG, []);
+  return useMemo(() => {
+    if (!trongMay || !daSaoLuu) return { chua: 0, thieu: 0 };
+    const dung = tepDangDung(quyDinh);
+    const thieu = new Set(tepThieu(dung, trongMay));
+    return { chua: tepChuaSaoLuu(dung.filter((id) => !thieu.has(id)), daSaoLuu).length, thieu: thieu.size };
+  }, [quyDinh, trongMay, daSaoLuu]);
+}
+
+/** CHỈ ĐỌC (tab Rule): nội dung các tệp theo mã, đúng thứ tự. { teps: [{ id, ten, loai, blob }], thieu: [mã], sanSang }. */
+export function useTep(ids) {
+  const kq = useLiveQuery(async () => {
+    const r = await db.tep_dinh_kem.bulkGet(ids);
+    return {
+      teps: r.filter(Boolean).map((t) => ({ id: t.id, ten: t.ten, loai: t.loai, blob: new Blob([t.du], { type: t.loai }) })),
+      thieu: ids.filter((_, i) => !r[i]),
+      sanSang: true
+    };
+  }, [ids.join()]);
+  return kq || TEP_TRONG;
+}
+const TEP_TRONG = { teps: [], thieu: [], sanSang: false };

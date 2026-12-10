@@ -434,3 +434,8 @@ Phiếu: `doi-agent/phieu-viec/2026-11-14-don-ma-va-chep-ghi-chu.json`. Nhánh `
 - Kết quả kiểm: npm test 40/40 đạt; gài lỗi cố ý (15 kiểu, do Claude và agent Kiểm thử độc lập) → máy bắt được hết,
   trừ một kẽ hở ở luật 4 (câu import dùng nháy kép) — đã vá. Agent Kiểm thử độc lập báo ĐẠT; tự tính tay 6 ca chuẩn đều khớp.
 - Bản dựng thật (`npm run build`) chưa chạy được trong môi trường Claude (mạng chặn npm) → sẽ chạy trên GitHub Actions.
+
+## 11/12/2026: tab Rule
+
+- Đã làm: tab Rule (danh sách, chi tiết, tra theo ngày, nhắc ở tab Việc), xem ảnh/PDF/Word/Excel trong app, gói sao lưu tệp riêng; `db.version(4)`. Thử trên Chromium và WebKit (393, 320, PC).
+- Bác sĩ duyệt đưa lên app 11/12/2026. Chờ: thử trên iPhone thật; chưa lưu ảnh chuẩn.

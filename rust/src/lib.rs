@@ -9,8 +9,10 @@ pub mod gio;
 pub mod gop;
 pub mod hai_ngay;
 pub mod js;
+pub mod kho_tep;
 pub mod lam_sang;
 pub mod ngay;
+pub mod quy_dinh;
 pub mod tong_hop;
 pub mod viet_tat;
 
@@ -407,4 +409,96 @@ pub fn khoang_trong(dong: Vec<i32>, khoang: Vec<i32>, moc: i32, toi_thieu: f64) 
 #[wasm_bindgen]
 pub fn thanh_gio(dong: Vec<i32>, nhom_dong: Vec<i32>, khoang: Vec<i32>, nhom_khoang: Vec<i32>, moc: i32, du_kien: Vec<i32>) -> Result<JsValue, JsError> {
     ra_js(&gio::thanh_gio(&dong, &nhom_dong, &gio::doc_khoang(&khoang), &nhom_khoang, moc, &du_kien))
+}
+
+// ---------- Tab Khoa: quy định, quy trình (quy-dinh.js) ----------
+
+fn vao_qd(v: JsValue) -> Result<Vec<quy_dinh::QuyDinh>, JsError> {
+    vao(v)
+}
+
+#[wasm_bindgen]
+pub fn qd_danh_sach(ds: JsValue, loc: &str, tim: &str, xem: Option<String>, nay: &str) -> Result<JsValue, JsError> {
+    ra_js(&quy_dinh::danh_sach(&vao_qd(ds)?, loc, tim, xem.as_deref(), nay))
+}
+
+#[wasm_bindgen]
+pub fn qd_nhac_hom_nay(ds: JsValue, nay: &str) -> Result<JsValue, JsError> {
+    ra_js(&quy_dinh::nhac_hom_nay(&vao_qd(ds)?, nay))
+}
+
+/// Số thứ tự bản đang áp dụng ở ngày đã cho.
+#[wasm_bindgen]
+pub fn qd_ban_luc(q: JsValue, ngay: &str) -> Result<Option<usize>, JsError> {
+    Ok(vao::<quy_dinh::QuyDinh>(q)?.ban_luc(ngay))
+}
+
+/// Câu báo lỗi, hoặc undefined nếu ngày dùng được.
+#[wasm_bindgen]
+pub fn qd_kiem_ngay(q: JsValue, bo_qua: Option<usize>, tu: Option<String>) -> Result<Option<String>, JsError> {
+    Ok(quy_dinh::kiem_ngay(&vao(q)?, bo_qua, tu.as_deref()))
+}
+
+#[wasm_bindgen]
+pub fn qd_chu_ngay(tu: Option<String>, nay: &str) -> String {
+    quy_dinh::chu_ngay(tu.as_deref(), nay)
+}
+
+#[wasm_bindgen]
+pub fn qd_cac_dong(nd: &str) -> Vec<String> {
+    quy_dinh::cac_dong(nd).into_iter().map(String::from).collect()
+}
+
+#[wasm_bindgen]
+pub fn qd_soan_chep(q: JsValue, ban: usize) -> Result<String, JsError> {
+    Ok(quy_dinh::soan_chep(&vao(q)?, ban))
+}
+
+#[wasm_bindgen]
+pub fn qd_tep_dang_dung(ds: JsValue) -> Result<Vec<String>, JsError> {
+    Ok(quy_dinh::tep_dang_dung(&vao_qd(ds)?))
+}
+
+// ---------- Gói sao lưu tệp đính kèm (tep-dinh-kem.js) ----------
+
+#[wasm_bindgen]
+pub struct GoiTep(kho_tep::VietGoi);
+
+#[wasm_bindgen]
+impl GoiTep {
+    #[wasm_bindgen(constructor)]
+    pub fn new(y: i32, m: i32, d: i32, gio: i32, phut: i32) -> GoiTep {
+        GoiTep(kho_tep::VietGoi::moi(y, m, d, gio, phut))
+    }
+    pub fn them(&mut self, ten: &str, noi_dung: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0.them(ten, noi_dung).map_err(|e| JsError::new(&e))
+    }
+    pub fn cuoi(&self) -> Vec<u8> {
+        self.0.cuoi()
+    }
+}
+
+#[wasm_bindgen]
+pub fn goi_tim_muc_luc(duoi: &[u8], tong: f64) -> Result<Vec<f64>, JsError> {
+    kho_tep::tim_muc_luc(duoi, tong).map(Vec::from).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen]
+pub fn goi_doc_muc_luc(d: &[u8]) -> Result<JsValue, JsError> {
+    ra_js(&kho_tep::doc_muc_luc(d).map_err(|e| JsError::new(&e))?)
+}
+
+#[wasm_bindgen]
+pub fn goi_do_dai_dau(dau: &[u8]) -> Result<u32, JsError> {
+    kho_tep::do_dai_dau(dau).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen]
+pub fn goi_crc(d: &[u8]) -> u32 {
+    kho_tep::crc32(d)
+}
+
+#[wasm_bindgen]
+pub fn ten_tep_sach(ten: &str) -> String {
+    kho_tep::ten_sach(ten)
 }

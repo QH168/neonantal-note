@@ -208,7 +208,7 @@ test('daNhapMay: không cần db.version mới (không là chỉ mục)', () => 
   const db = readFileSync(new URL('../src/db.js', import.meta.url), 'utf8');
   assert.doesNotMatch(db, /daNhapMay/);
   assert.match(db, /exam_patients: 'id, examDate, roomId, \[examDate\+roomId\], updatedAt'/);
-  assert.equal((db.match(/^db\.version\(\d+\)/gm) || []).length, 3); // version(1), version(2) (abbrevs), version(3) (gio_may, 25/11/2026); daNhapMay vẫn không cần version riêng
+  assert.equal((db.match(/^db\.version\(\d+\)/gm) || []).length, 4); // version(1), version(2) (abbrevs), version(3) (gio_may, 25/11/2026); daNhapMay vẫn không cần version riêng
 });
 
 test('chép phòng: KHÔNG mang gioNhap, gioKham của bé nguồn (giờ không đi sang ngày mới)', () => {
